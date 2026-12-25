@@ -1,0 +1,56 @@
+//! Local project metadata shared by desktop and CLI clients.
+use std::{io, path::Path};
+
+const MANIFESTS: &[&str] = &[
+    "Cargo.toml",
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "composer.json",
+    "go.mod",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "pubspec.yaml",
+    "Gemfile",
+    "Package.swift",
+    "global.json",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Project {
+    pub git_root: bool,
+    pub manifests: Vec<&'static str>,
+}
+
+/// Inspect only the selected directory. Never load or execute project code.
+pub fn inspect(root: &Path) -> io::Result<Project> {
+    if !root.metadata()?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    let mut manifests = Vec::new();
+    for &name in MANIFESTS {
+        let path = root.join(name);
+        if path.try_exists()? && path.metadata()?.is_file() {
+            manifests.push(name);
+        }
+    }
+    Ok(Project {
+        git_root: root.join(".git").try_exists()?,
+        manifests,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn detects_own_manifest() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(inspect(root).unwrap().manifests, ["Cargo.toml"]);
+        assert_eq!(
+            inspect(&root.join("Cargo.toml")).unwrap_err().kind(),
+            io::ErrorKind::NotADirectory
+        );
+    }
+}
