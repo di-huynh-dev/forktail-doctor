@@ -602,10 +602,12 @@ fn json_mode_reports_errors_as_json() {
         error(&["nonsense", "--format", "json"], 2),
         "UNKNOWN_COMMAND"
     );
-    let cut = desk.write(
-        "cut\u{1b}[31m.sarif",
-        b"{\"version\": \"FORKTAIL-FAKE-SECRET\",",
-    );
+    let name = if cfg!(windows) {
+        "cut.sarif"
+    } else {
+        "cut\u{1b}[31m.sarif"
+    };
+    let cut = desk.write(name, b"{\"version\": \"FORKTAIL-FAKE-SECRET\",");
     let import = |path| {
         [
             "import", "--format", "sarif", "--input", path, "--output", "json",
