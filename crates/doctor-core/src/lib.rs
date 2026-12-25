@@ -1,4 +1,32 @@
 //! Local project metadata shared by desktop and CLI clients.
+#![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
+
+pub mod advisory;
+mod bun_audit;
+mod cyclonedx;
+pub mod error;
+pub mod evidence;
+pub mod identity;
+pub mod impact;
+pub mod import;
+pub mod input;
+pub mod location;
+pub mod model;
+pub mod package;
+pub mod policy;
+pub mod providers;
+pub mod release;
+pub mod remote;
+pub mod review;
+pub mod sarif;
+pub mod schedule;
+pub mod schema;
+pub mod store;
+pub mod text;
+pub mod trust;
+
+pub use error::{Error, Result};
+
 use std::{io, path::Path};
 
 const MANIFESTS: &[&str] = &[

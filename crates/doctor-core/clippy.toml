@@ -1,0 +1,6 @@
+disallowed-types = [
+  { path = "std::process::Command", reason = "doctor-core never runs programs" },
+  { path = "std::net::TcpStream", reason = "doctor-core stays offline" },
+  { path = "std::net::TcpListener", reason = "doctor-core stays offline" },
+  { path = "std::net::UdpSocket", reason = "doctor-core stays offline" },
+]
