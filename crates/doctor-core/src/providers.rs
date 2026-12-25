@@ -1,0 +1,80 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Provider {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub source_url: &'static str,
+    pub terms_url: &'static str,
+    pub license: &'static str,
+    pub attribution: &'static str,
+    pub permitted_reuse: &'static str,
+    pub update_cadence: &'static str,
+    pub last_reviewed: &'static str,
+    pub can_refresh: bool,
+}
+
+const NOT_STATED: &str = "Not stated on the reviewed page";
+
+pub const PROVIDERS: &[Provider] = &[
+    Provider {
+        id: "local-reports",
+        name: "Reports you import",
+        source_url: "",
+        terms_url: "",
+        license: "Set by the tool that made each report",
+        attribution: "The tool name is shown with every finding",
+        permitted_reuse: "Local review. Check the tool's terms before sharing an export",
+        update_cadence: "When you import a report",
+        last_reviewed: "2026-12-25",
+        can_refresh: false,
+    },
+    Provider {
+        id: "osv",
+        name: "OSV",
+        source_url: "https://api.osv.dev/v1/vulns/",
+        terms_url: "https://google.github.io/osv.dev/data/",
+        license: "Differs by upstream source",
+        attribution: "Name OSV and the upstream database of each record",
+        permitted_reuse: "Local review only. Redistribution needs a review of each upstream license",
+        update_cadence: NOT_STATED,
+        last_reviewed: "2026-12-25",
+        can_refresh: true,
+    },
+    Provider {
+        id: "github-advisory-database",
+        name: "GitHub Advisory Database",
+        source_url: "https://github.com/github/advisory-database",
+        terms_url: "https://github.com/github/advisory-database/blob/main/LICENSE.md",
+        license: "CC-BY-4.0",
+        attribution: "Credit the GitHub Advisory Database, link the license and state changes",
+        permitted_reuse: "Reuse and redistribution with attribution",
+        update_cadence: NOT_STATED,
+        last_reviewed: "2026-12-25",
+        can_refresh: false,
+    },
+    Provider {
+        id: "cisa-kev",
+        name: "CISA Known Exploited Vulnerabilities",
+        source_url: "https://github.com/cisagov/kev-data",
+        terms_url: "https://github.com/cisagov/kev-data",
+        license: "CC0",
+        attribution: NOT_STATED,
+        permitted_reuse: "Public domain use. A listing does not show that an application is affected",
+        update_cadence: NOT_STATED,
+        last_reviewed: "2026-12-25",
+        can_refresh: false,
+    },
+    Provider {
+        id: "first-epss",
+        name: "FIRST EPSS",
+        source_url: "https://www.first.org/epss/",
+        terms_url: "https://www.first.org/epss/faq",
+        license: NOT_STATED,
+        attribution: "FIRST asks for attribution when the scores are used",
+        permitted_reuse: "Scores are free to download. A score does not show that an application is affected",
+        update_cadence: NOT_STATED,
+        last_reviewed: "2026-12-25",
+        can_refresh: false,
+    },
+];

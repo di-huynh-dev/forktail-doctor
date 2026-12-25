@@ -1,0 +1,53 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "acme-scan",
+          "version": "1.0.0",
+          "rules": [
+            {
+              "id": "sql-injection",
+              "shortDescription": { "text": "SQL query built from user input" },
+              "helpUri": "https://example.com/rules/sql-injection",
+              "properties": { "security-severity": "8.6" }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "endTimeUtc": "2026-01-02T03:04:05Z",
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": { "text": "File skipped because it could not be parsed" },
+              "locations": [
+                { "physicalLocation": { "artifactLocation": { "uri": "src/legacy.js" } } }
+              ]
+            }
+          ]
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "sql-injection",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": { "text": "User input reaches a SQL query" },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": { "uri": "src/orders.js" },
+                "region": { "startLine": 42 }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

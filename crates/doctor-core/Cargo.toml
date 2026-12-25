@@ -8,3 +8,15 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+base64 = "0.23.1"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "backup", "fallible_uint"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"

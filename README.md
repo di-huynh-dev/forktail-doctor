@@ -1,20 +1,139 @@
 # Forktail Doctor
 
-A local-first Rust library and CLI for inspecting project metadata. The initial build lists recognized manifest files in a single directory and checks for a Git marker. It does not assess vulnerabilities or assign a health score.
+A local-first Rust library and CLI for reviewing security reports made by other tools. It keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It does not look for vulnerabilities itself.
+
+It works offline and needs no account. The only network feature is an advisory lookup that stays off until you allow it.
 
 ## Quick start
 
 Install stable Rust with Cargo, then run these commands from the workspace root.
 
 ```sh
-cargo run --locked -- inspect .
-cargo run --locked -- inspect ../forktail
-cargo run --locked -- --help
+cargo build --release --locked
+alias forktail-doctor="$PWD/target/release/forktail-doctor"
+
+forktail-doctor inspect .
+forktail-doctor import --project . --format sarif --input fixtures/sample.sarif
+forktail-doctor report --project . --latest --format json
+forktail-doctor history --project .
+forktail-doctor --help
 ```
 
-Use a specific subdirectory for nested projects, such as `../forktail/src-tauri`. The CLI does not recurse, execute project scripts, read manifest contents or send data over the network.
+`inspect` lists recognized manifest files in one directory and checks for a Git marker. It does not read manifests or establish coverage.
 
-Exit codes are 0 for completed inspection, 1 for filesystem errors and 2 for invalid arguments. A successful inspection makes no security guarantees.
+## Supported reports
+
+| `--format` | Input | Notes |
+|---|---|---|
+| `sarif` | SARIF 2.1.0 JSON | Severity comes from `security-severity` only: 9.0 critical, 7.0 high, 4.0 medium, above 0 low. A plain `error` or `warning` level stays unknown |
+| `cyclonedx` | CycloneDX 1.6 JSON | Keeps components, versions, relationships and listed vulnerabilities. An inventory without vulnerabilities is never treated as a clean check |
+| `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--skipped N` if you know it |
+
+These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gosec, Semgrep (source security), Gitleaks, TruffleHog (secrets), OSV-Scanner (dependencies), Checkov, KICS, tfsec (infrastructure), Hadolint (container), Clippy, ESLint (code quality). Any other tool is `unknown` until you pass `--category`.
+
+Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
+
+Many tools do not say when they ran or whether they finished. Add `--observed-at`, `--confirm-complete` and `--ruleset` when you know the answer. Without them the evidence stays incomplete.
+
+## Checking a change
+
+```sh
+forktail-doctor import --project . --format sarif --input base.sarif --revision "$BASE_SHA"
+forktail-doctor snapshot --project . --format json
+forktail-doctor baseline --project . --snapshot "$BASE_SNAPSHOT"
+
+forktail-doctor import --project . --format sarif --input head.sarif --revision "$HEAD_SHA"
+forktail-doctor snapshot --project . --format json
+forktail-doctor gate --project . --snapshot "$HEAD_SNAPSHOT" --revision "$HEAD_SHA" --format json
+```
+
+New critical findings block, and so does a finding whose severity rises to critical. New high findings and new findings of unknown severity wait for `decide`. Missing, stale, failed or mismatched evidence is inconclusive and never passes.
+
+A decision covers what was reviewed: the severity, the number of matches and, for tools without fingerprints, the lines. More or worse findings need a new decision. A changed ruleset makes the baseline incomparable, so set a new baseline or give a stable name with `--ruleset`.
+
+If one tool writes a report for each language or folder, import each one with its own `--scope`. Otherwise the gate reports `REPORTS_DISAGREE` when a later report lacks serious findings of an earlier one for the same revision.
+
+### Policies
+
+| `--policy` | Needs | Decides about |
+|---|---|---|
+| `security` (default) | Source security evidence | Everything except code quality |
+| `dependencies` | Dependency evidence | Everything except code quality |
+| `quality` | Code quality evidence | Code quality only. It never says anything about security |
+
+Add more categories with `--require` and change the 24 hour age limit with `--max-age-hours`. The output lists what the decision covers and which security categories it does not cover. Each decision is saved with its full policy and gets an evaluation ID.
+
+### Verified evidence
+
+Revisions, categories and deployments that you type in are kept and labelled as unverified. They are enough for a local review. To enforce a decision in CI, sign the evidence and let Doctor check the signature:
+
+```sh
+openssl genpkey -algorithm ed25519 -out ci-key.pem
+openssl pkey -in ci-key.pem -pubout -out ci-key.pub.pem
+
+forktail-doctor trust add --project . --name "Release CI" --public-key ci-key.pub.pem \
+  --repository acme/shop --environment production
+
+openssl pkeyutl -sign -rawin -inkey ci-key.pem -in statement.json -out statement.sig
+forktail-doctor import --project . --format sarif --input head.sarif \
+  --statement statement.json --signature statement.sig
+forktail-doctor gate --project . --snapshot "$HEAD_SNAPSHOT" --revision-from-ci --enforce
+```
+
+Keep the private key in the CI secret store. A key belongs to one project and one repository name, and confirms deployments only to the environments you list. Trust comes from the key, never from a tool or provider name. `trust remove` makes everything the key confirmed unverified again.
+
+A statement about reports names the exact files by SHA-256. `category`, `scope`, `ruleset`, `tool_version`, `observed_at`, `skipped` and `complete` are optional for each report:
+
+```json
+{"schema_version": 1, "type": "report", "repository": "acme/shop",
+ "revision": "<commit>", "reports": [{"sha256": "<digest of head.sarif>", "ruleset": "r1"}]}
+```
+
+A statement about a deployment names a commit in `revision`, or an `artifact` that ends with its `sha256:` digest. `includes` and `link` are optional:
+
+```json
+{"schema_version": 1, "type": "deployment", "repository": "acme/shop", "environment": "production",
+ "revision": "<commit>", "status": "succeeded", "occurred_at": "2026-01-02T03:04:05Z"}
+```
+
+`--enforce` needs verified reports and `--revision-from-ci`, which reads the commit from GitHub Actions or GitLab CI. In a GitHub pull request job that commit is the merge commit, so scan the same one. Run the job from a protected workflow, because anyone who can edit it can change the options.
+
+### Release passports
+
+```sh
+forktail-doctor deployment --project . --statement deployment.json --signature deployment.sig
+forktail-doctor passport --project . --release v1 --environment production --evaluation "$EVALUATION"
+```
+
+A passport evaluates the same snapshot again with the policy of the evaluation. `--include DIRECTORY=SHA` needs an explicit `--policy`, otherwise the decision is `POLICY_UNAVAILABLE`. A project is ready only when its decision passes, its reports are verified, a verified deployment put the revision in that environment and its recorded fixes are verified. A later rollback or failed deployment removes readiness from new passports. Existing passports never change.
+
+Fix steps are always recorded by hand. They can hold a release back but cannot make it ready. The exit code only says that the passport was written, so read `ready`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done, or the policy passed. An import makes no policy decision |
+| 1 | File, storage or internal failure |
+| 2 | Invalid arguments or input |
+| 3 | Policy violation |
+| 4 | Not enough evidence to decide |
+
+With JSON output, a failed command prints one object and keeps its exit code. `code` is stable, `message` may change:
+
+```json
+{"schema_version": 1, "error": {"code": "NOT_FOUND", "message": "Cannot report: no such run in this project. Use history to list its runs"}}
+```
+
+## Your data
+
+Reports are stored in SQLite in your user data folder: `~/Library/Application Support/forktail-doctor` on macOS, `$XDG_DATA_HOME/forktail-doctor` or `~/.local/share/forktail-doctor` on Linux, `%LOCALAPPDATA%\forktail-doctor` on Windows. Use `--data-dir` to choose another folder outside the project. The database is backed up before an upgrade and is never reset automatically.
+
+Upgrading from a build before trusted keys keeps every run, deployment and passport. Records without a signature count as unverified, so a release that was ready from typed evidence needs signed statements to be ready again. Older passports still open and say that they were made before policies were stored.
+
+`prune` removes unpinned history older than 90 days and `forget` removes a project. Both only show what would be deleted until you add `--yes`. Neither runs by itself.
+
+Monitoring runs only when `monitor run` is started, so schedule that command with your system scheduler or CI. `monitor add-advisories` shows the destination and every advisory ID before you allow it. Run `forktail-doctor providers` for data sources, licenses and attribution.
+
+JSON output carries `schema_version` 1. Readers should ignore fields they do not know.
 
 ## Development
 
@@ -28,7 +147,7 @@ cargo test --workspace --locked
 cargo build --release --locked
 ```
 
-The workspace currently uses only the Rust standard library. CI runs on Linux, macOS and Windows.
+Direct dependencies: serde, serde_json, sha2, base64 and ureq (MIT OR Apache-2.0), aws-lc-rs (ISC AND (Apache-2.0 OR ISC)), rusqlite (MIT) with bundled SQLite (public domain), and jiff (Unlicense OR MIT). CI runs on Linux, macOS and Windows.
 
 ## License
 

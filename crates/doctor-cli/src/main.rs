@@ -1,11 +1,456 @@
-use std::{env, path::PathBuf, process::ExitCode};
+mod args;
+mod desk;
+mod evidence;
+mod monitor;
+mod net;
+mod output;
+mod release;
+mod review;
+mod trust;
 
-const HELP: &str = "Forktail Doctor\n\nUsage: forktail-doctor inspect [DIRECTORY]\n       forktail-doctor --version\n\nLists root manifests and checks for a .git marker. No security checks are run.";
+use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
+
+use args::Args;
+use output::{Failure, Outcome};
+
+const HELP: &str = "Forktail Doctor
+
+Usage: forktail-doctor inspect [DIRECTORY]
+       forktail-doctor COMMAND [OPTIONS]
+       forktail-doctor --version
+
+inspect lists root manifests and checks for a .git marker. No security checks are run.
+The other commands review reports made by other tools. Nothing is sent over the network
+unless you allow it with monitor add-advisories.
+
+Reports
+  import     --format sarif|cyclonedx|bun-audit --input FILE [--scope NAME] [--category NAME]
+             [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
+             [--skipped N] [--confirm-complete] [--output text|json]
+             A signed statement replaces the options that describe the report:
+             --statement FILE --signature FILE
+  report     [--latest | --run ID]
+  findings   [--run ID | --all-runs] [--all-projects] [--revision SHA] [--tool NAME]
+             [--category NAME] [--severity NAME] [--disposition NAME] [--limit N] [--offset N]
+  finding    --id ID [--run ID]
+  impact     dependency issues across every imported project
+  export     [--latest | --run ID], always JSON
+  history    runs, snapshots and the baseline
+  providers  data sources, licenses and attribution
+
+Review
+  decide     --finding ID --disposition NAME [--reason TEXT] [--expires TIME] [--actor NAME]
+  snapshot   [--run ID]..., or the latest run of each tool and scope
+  baseline   [--snapshot ID]
+  diff       --base ID --head ID
+  gate       --snapshot ID (--revision SHA | --revision-from-ci) [--base ID] [--at TIME]
+             [--policy security|dependencies|quality] [--require CATEGORY]...
+             [--max-age-hours N] [--enforce]
+             security is the default and needs source security evidence. --enforce also
+             needs a signed report and --revision-from-ci
+
+Release
+  deployment --environment NAME --status pending|succeeded|failed|rolled-back --at TIME
+             (--revision SHA | --artifact ID) --provider NAME [--includes SHA]... [--link URL]
+             For rolled-back, give the revision that is running now
+             Or a signed statement: --statement FILE --signature FILE
+  fix        --finding ID --stage fix-proposed|merged|verified-in-build|verified-in-environment
+             [--revision SHA | --artifact ID] [--environment NAME] [--at TIME] [--link URL]
+  fixes      --environment NAME
+  passport   --release NAME --environment NAME --evaluation ID... [--show-links]
+             or --include DIRECTORY=SHA... --policy NAME [--require CATEGORY]...
+             [--max-age-hours N], or --id ID. Takes --format markdown|json.
+             Exit code 0 means it was written, so read ready to see the result
+
+Trust
+  trust add    --name NAME --public-key FILE --repository NAME [--environment NAME]...
+               An Ed25519 key. Without --environment it can confirm reports only
+  trust list   | trust remove --key ID
+
+Monitoring
+  status                  every project, with stale and incomplete reports
+  digest                  [--days N], changes over the last 7 days by default
+  monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit [--scope NAME]
+                          [--category NAME] [--ruleset NAME] [--output text|json]
+  monitor add-advisories  shows what would be sent, add --yes to allow it
+  monitor schedule        --source ID --every manual|day|week|6h [--time 09:00]
+                          [--weekday mon] [--time-zone Asia/Ho_Chi_Minh]
+  monitor run             [--source ID] [--notify], runs what is due
+  monitor list | pause --source ID | resume --source ID | remove --source ID
+  monitor cancel          --job N
+  monitor inbox           [--all] [--mark-seen]
+
+Cleanup
+  prune      [--days N] [--yes], 90 days by default, keeps the baseline
+  forget     [--yes], removes the history of the project
+
+Every command takes --project DIRECTORY and --data-dir DIRECTORY. Most take --format text|json.
+
+Exit codes: 0 done or policy passed, 1 file or storage failure, 2 invalid input,
+3 policy violation, 4 not enough evidence to decide";
+
+type Command = fn(&Args) -> Result<Outcome, Failure>;
+
+struct Entry {
+    name: &'static str,
+    run: Command,
+    options: &'static [&'static str],
+    switches: &'static [&'static str],
+}
+
+const COMMANDS: &[Entry] = &[
+    Entry {
+        name: "import",
+        run: evidence::import,
+        options: &[
+            "--project",
+            "--format",
+            "--input",
+            "--scope",
+            "--category",
+            "--revision",
+            "--ruleset",
+            "--tool-version",
+            "--observed-at",
+            "--skipped",
+            "--output",
+            "--statement",
+            "--signature",
+        ],
+        switches: &["--confirm-complete"],
+    },
+    Entry {
+        name: "report",
+        run: evidence::report,
+        options: &["--project", "--run", "--format"],
+        switches: &["--latest"],
+    },
+    Entry {
+        name: "export",
+        run: evidence::export,
+        options: &["--project", "--run"],
+        switches: &["--latest"],
+    },
+    Entry {
+        name: "findings",
+        run: evidence::findings,
+        options: &[
+            "--project",
+            "--run",
+            "--revision",
+            "--tool",
+            "--category",
+            "--severity",
+            "--disposition",
+            "--limit",
+            "--offset",
+            "--format",
+        ],
+        switches: &["--all-runs", "--all-projects"],
+    },
+    Entry {
+        name: "finding",
+        run: evidence::finding,
+        options: &["--project", "--id", "--run", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "impact",
+        run: evidence::impact,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "history",
+        run: evidence::history,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "providers",
+        run: evidence::providers,
+        options: &["--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "prune",
+        run: evidence::prune,
+        options: &["--project", "--days", "--format"],
+        switches: &["--yes"],
+    },
+    Entry {
+        name: "forget",
+        run: evidence::forget,
+        options: &["--project", "--format"],
+        switches: &["--yes"],
+    },
+    Entry {
+        name: "decide",
+        run: review::decide,
+        options: &[
+            "--project",
+            "--finding",
+            "--run",
+            "--disposition",
+            "--reason",
+            "--expires",
+            "--actor",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "snapshot",
+        run: review::snapshot,
+        options: &["--project", "--run", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "baseline",
+        run: review::baseline,
+        options: &["--project", "--snapshot", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "diff",
+        run: review::diff,
+        options: &["--project", "--base", "--head", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "gate",
+        run: review::gate,
+        options: &[
+            "--project",
+            "--snapshot",
+            "--revision",
+            "--base",
+            "--policy",
+            "--require",
+            "--max-age-hours",
+            "--at",
+            "--format",
+        ],
+        switches: &["--revision-from-ci", "--enforce"],
+    },
+    Entry {
+        name: "deployment",
+        run: release::deployment,
+        options: &[
+            "--project",
+            "--environment",
+            "--status",
+            "--at",
+            "--revision",
+            "--artifact",
+            "--provider",
+            "--includes",
+            "--link",
+            "--statement",
+            "--signature",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "fix",
+        run: release::fix,
+        options: &[
+            "--project",
+            "--finding",
+            "--run",
+            "--stage",
+            "--revision",
+            "--artifact",
+            "--environment",
+            "--at",
+            "--link",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "fixes",
+        run: release::fixes,
+        options: &["--project", "--environment", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "passport",
+        run: release::passport,
+        options: &[
+            "--project",
+            "--release",
+            "--environment",
+            "--include",
+            "--evaluation",
+            "--policy",
+            "--require",
+            "--max-age-hours",
+            "--id",
+            "--format",
+        ],
+        switches: &["--show-links"],
+    },
+    Entry {
+        name: "trust add",
+        run: trust::add,
+        options: &[
+            "--project",
+            "--name",
+            "--public-key",
+            "--repository",
+            "--environment",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "trust list",
+        run: trust::list,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "trust remove",
+        run: trust::remove,
+        options: &["--project", "--key", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "status",
+        run: monitor::status,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "digest",
+        run: monitor::digest,
+        options: &["--project", "--days", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor add-folder",
+        run: monitor::add_folder,
+        options: &[
+            "--project",
+            "--folder",
+            "--format",
+            "--scope",
+            "--category",
+            "--ruleset",
+            "--output",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor add-advisories",
+        run: monitor::add_advisories,
+        options: &["--project", "--format"],
+        switches: &["--yes"],
+    },
+    Entry {
+        name: "monitor schedule",
+        run: monitor::schedule,
+        options: &[
+            "--project",
+            "--source",
+            "--every",
+            "--time",
+            "--weekday",
+            "--time-zone",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor run",
+        run: monitor::run,
+        options: &["--project", "--source", "--format"],
+        switches: &["--notify"],
+    },
+    Entry {
+        name: "monitor list",
+        run: monitor::list,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor pause",
+        run: monitor::pause,
+        options: &["--project", "--source", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor resume",
+        run: monitor::resume,
+        options: &["--project", "--source", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor remove",
+        run: monitor::remove,
+        options: &["--project", "--source"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor cancel",
+        run: monitor::cancel,
+        options: &["--project", "--job"],
+        switches: &[],
+    },
+    Entry {
+        name: "monitor inbox",
+        run: monitor::inbox,
+        options: &["--project", "--format"],
+        switches: &["--all", "--mark-seen"],
+    },
+];
+
+fn asks_for_json(words: &[OsString], option: &str) -> bool {
+    words
+        .windows(2)
+        .any(|pair| pair[0] == option && pair[1] == "json")
+}
+
+fn run(entry: &Entry, words: Vec<OsString>) -> ExitCode {
+    let format = if entry.options.contains(&"--output") {
+        "--output"
+    } else {
+        "--format"
+    };
+    let as_json = entry.name == "export" || asks_for_json(&words, format);
+    let outcome = Args::parse(words.into_iter(), entry.options, entry.switches)
+        .and_then(|args| (entry.run)(&args));
+    match outcome {
+        Ok(outcome) => ExitCode::from(outcome.write()),
+        Err(failure) => {
+            let failure = Failure {
+                message: format!("Cannot {}: {}", entry.name, failure.message),
+                ..failure
+            };
+            ExitCode::from(failure.report(as_json))
+        }
+    }
+}
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let command = args.next();
-    match command.as_deref().and_then(|s| s.to_str()) {
+    let name = command.as_deref().and_then(|s| s.to_str());
+    let full_name = match name {
+        Some(group @ ("monitor" | "trust")) => args
+            .next()
+            .map(|action| format!("{group} {}", action.to_string_lossy())),
+        _ => name.map(str::to_string),
+    };
+    if let Some(entry) = COMMANDS
+        .iter()
+        .find(|entry| Some(entry.name) == full_name.as_deref())
+    {
+        return run(entry, args.collect());
+    }
+    match name {
         Some("inspect") if args.len() <= 1 => {
             let root = args.next().map(PathBuf::from).unwrap_or_else(|| ".".into());
             match doctor_core::inspect(&root) {
@@ -33,6 +478,15 @@ fn main() -> ExitCode {
         Some("--help" | "-h") if args.len() == 0 => println!("{HELP}"),
         None if command.is_none() => println!("{HELP}"),
         _ => {
+            let words: Vec<_> = args.collect();
+            if asks_for_json(&words, "--format") || asks_for_json(&words, "--output") {
+                let failure = Failure {
+                    message: "Unknown command. Run forktail-doctor --help for the commands".into(),
+                    reason: "UNKNOWN_COMMAND",
+                    code: 2,
+                };
+                return ExitCode::from(failure.report(true));
+            }
             eprintln!("{HELP}");
             return ExitCode::from(2);
         }

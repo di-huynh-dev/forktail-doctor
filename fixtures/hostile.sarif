@@ -1,0 +1,99 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "acme-scan",
+          "version": "1.0.0",
+          "rules": [
+            {
+              "id": "hardcoded-secret",
+              "shortDescription": {
+                "text": "Hardcoded secret"
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "commandLine": "touch FORKTAIL_MARKER",
+          "environmentVariables": {
+            "TOKEN": "FORKTAIL-FAKE-SECRET-7f3a"
+          }
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "hardcoded-secret",
+          "level": "error",
+          "message": {
+            "text": "Found FORKTAIL-FAKE-SECRET-7f3a in the file"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "../../etc/passwd"
+                },
+                "region": {
+                  "startLine": 1,
+                  "snippet": {
+                    "text": "token = 'FORKTAIL-FAKE-SECRET-7f3a'"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "hardcoded-secret",
+          "level": "error",
+          "message": {
+            "text": "Found FORKTAIL-FAKE-SECRET-7f3a in the file"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "https://example.invalid/x"
+                },
+                "region": {
+                  "startLine": 2,
+                  "snippet": {
+                    "text": "token = 'FORKTAIL-FAKE-SECRET-7f3a'"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "hardcoded-secret",
+          "level": "error",
+          "message": {
+            "text": "Found FORKTAIL-FAKE-SECRET-7f3a in the file"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/config.ts"
+                },
+                "region": {
+                  "startLine": 4,
+                  "snippet": {
+                    "text": "token = 'FORKTAIL-FAKE-SECRET-7f3a'"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,261 @@
+use std::{collections::HashMap, path::Path};
+
+use jiff::Timestamp;
+
+use crate::{
+    Error, Result, bun_audit, cyclonedx,
+    evidence::{Evidence, EvidenceDraft, Warning},
+    identity::{digest, digest_text},
+    input::{Limits, ReportBytes, parse_json},
+    model::{
+        Category, Completeness, Component, Coverage, Finding, Producer, ProjectId, Revision,
+        RevisionConfidence, Run, RunId, RunStatus,
+    },
+    sarif,
+    text::SafeText,
+    trust::Attestation,
+};
+
+pub const DEFAULT_SCOPE: &str = "project";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReportFormat {
+    Sarif,
+    CycloneDx,
+    BunAudit,
+}
+
+impl ReportFormat {
+    pub const NAMES: &[(&str, ReportFormat)] = &[
+        ("sarif", ReportFormat::Sarif),
+        ("cyclonedx", ReportFormat::CycloneDx),
+        ("bun-audit", ReportFormat::BunAudit),
+    ];
+
+    pub fn name(self) -> &'static str {
+        Self::NAMES
+            .iter()
+            .find(|(_, format)| *format == self)
+            .map_or("unknown", |(name, _)| name)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ImportOptions {
+    pub category: Option<Category>,
+    pub scope: Option<String>,
+    pub revision: Option<Revision>,
+    pub ruleset: Option<String>,
+    pub producer_version: Option<String>,
+    pub observed_at: Option<Timestamp>,
+    pub skipped: Option<u64>,
+    pub confirm_complete: bool,
+    pub attestation: Option<Attestation>,
+}
+
+pub struct ImportContext<'a> {
+    pub root: &'a Path,
+    pub project_id: ProjectId,
+    pub imported_at: Timestamp,
+    pub options: ImportOptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportBatch {
+    pub key: String,
+    pub format: ReportFormat,
+    pub imported_at: Timestamp,
+    pub project_id: ProjectId,
+    pub runs: Vec<Evidence>,
+}
+
+pub(crate) struct ParsedRun {
+    pub producer: Producer,
+    pub category: Category,
+    pub part: Option<String>,
+    pub ruleset: Option<String>,
+    pub observed_at: Option<Timestamp>,
+    pub revision: Option<String>,
+    pub status: RunStatus,
+    pub checked: Option<u64>,
+    pub skipped: Option<u64>,
+    pub completeness: Completeness,
+    pub reasons: Vec<String>,
+    pub findings: Vec<Finding>,
+    pub components: Vec<Component>,
+    pub warnings: Vec<Warning>,
+}
+
+pub fn import_report(
+    bytes: &ReportBytes,
+    format: ReportFormat,
+    context: &ImportContext<'_>,
+    limits: &Limits,
+) -> Result<ImportBatch> {
+    let json = parse_json(bytes.as_slice(), limits)?;
+    let parsed = match format {
+        ReportFormat::Sarif => sarif::parse(&json, context, limits)?,
+        ReportFormat::CycloneDx => cyclonedx::parse(&json, context, limits)?,
+        ReportFormat::BunAudit => bun_audit::parse(&json, context, limits)?,
+    };
+    let key = import_key(bytes, format, context);
+    let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
+    let runs = parsed
+        .into_iter()
+        .enumerate()
+        .map(|(index, run)| {
+            let slot = (run.producer.name.to_string(), run.part.clone());
+            let count = slots.entry(slot).or_default();
+            *count += 1;
+            build(run, index, *count, &key, context)
+        })
+        .collect::<Result<_>>()?;
+    Ok(ImportBatch {
+        key,
+        format,
+        imported_at: context.imported_at,
+        project_id: context.project_id.clone(),
+        runs,
+    })
+}
+
+fn import_key(bytes: &ReportBytes, format: ReportFormat, context: &ImportContext<'_>) -> String {
+    let content = digest([bytes.as_slice()]);
+    let options = &context.options;
+    let settings = format!(
+        "{:?}",
+        (
+            options.category,
+            options.scope.as_deref().unwrap_or(DEFAULT_SCOPE),
+            options.revision.as_ref().map(Revision::id),
+            &options.ruleset,
+            &options.producer_version,
+            options.observed_at,
+            options.skipped,
+            options.confirm_complete,
+        )
+    );
+    let statement = options
+        .attestation
+        .as_ref()
+        .map(|attestation| attestation.statement_sha256.as_str());
+    let parts = [
+        context.project_id.as_str(),
+        format.name(),
+        &content,
+        &settings,
+    ];
+    digest_text(parts.into_iter().chain(statement))
+}
+
+fn build(
+    parsed: ParsedRun,
+    index: usize,
+    repeat: usize,
+    key: &str,
+    context: &ImportContext<'_>,
+) -> Result<Evidence> {
+    let options = &context.options;
+    let mut scope = options
+        .scope
+        .as_deref()
+        .unwrap_or(DEFAULT_SCOPE)
+        .to_string();
+    if let Some(part) = &parsed.part {
+        scope = format!("{scope} ({part})");
+    }
+    if repeat > 1 {
+        scope = format!("{scope} #{repeat}");
+    }
+    let scope = SafeText::new(&scope);
+    let mut producer = parsed.producer;
+    if producer.version.is_none() {
+        producer.version = options.producer_version.as_deref().map(SafeText::new);
+    }
+    let mut reasons = parsed.reasons;
+    let speaker = match options.attestation {
+        Some(_) => "a signed statement",
+        None => "the person importing the report",
+    };
+    let mut completeness = parsed.completeness;
+    if options.confirm_complete && completeness == Completeness::Unknown {
+        completeness = Completeness::Complete;
+        reasons.push(format!("Completion was stated by {speaker}"));
+    }
+    if options.category.is_some() {
+        reasons.push(format!("The category was stated by {speaker}"));
+    }
+    let skipped = match (parsed.skipped, options.skipped) {
+        (Some(reported), Some(stated)) => Some(reported.max(stated)),
+        (reported, stated) => reported.or(stated),
+    };
+    if skipped.is_some_and(|count| count > 0) && completeness == Completeness::Complete {
+        completeness = Completeness::Partial;
+    }
+    let mut warnings = parsed.warnings;
+    if skipped.is_some() {
+        warnings.retain(|warning| *warning != Warning::SkipCountUnknown);
+    }
+    let run_id = digest_text([key, &index.to_string()]);
+    Evidence::new(EvidenceDraft {
+        run: Run {
+            id: RunId::parse(&format!("run-{}", &run_id[..16]))?,
+            project_id: context.project_id.clone(),
+            scope: scope.clone(),
+            revision: revision(parsed.revision.as_deref(), options.revision.as_ref())?,
+            producer,
+            ruleset: options
+                .ruleset
+                .as_deref()
+                .or(parsed.ruleset.as_deref())
+                .map(SafeText::new),
+            observed_at: parsed.observed_at.or(options.observed_at),
+            imported_at: context.imported_at,
+            status: parsed.status,
+            attestation: options.attestation.clone(),
+        },
+        coverage: vec![Coverage {
+            category: parsed.category,
+            scope,
+            checked: parsed.checked,
+            skipped,
+            completeness,
+            reasons: reasons.iter().map(|reason| SafeText::new(reason)).collect(),
+        }],
+        findings: parsed.findings,
+        components: parsed.components,
+        warnings: warnings.into_iter().collect(),
+    })
+}
+
+fn revision(reported: Option<&str>, stated: Option<&Revision>) -> Result<Option<Revision>> {
+    let reported =
+        reported.and_then(|id| Revision::new(id, RevisionConfidence::ProducerReported).ok());
+    match (reported, stated) {
+        (Some(reported), Some(stated)) if reported.id() != stated.id() => Err(Error::Conflict(
+            "the report was made for a different revision than the one given. Check --revision or import the matching report",
+        )),
+        (Some(reported), _) => Ok(Some(reported)),
+        (None, stated) => Ok(stated.cloned()),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn import_text(
+    text: &str,
+    format: ReportFormat,
+    options: ImportOptions,
+) -> Result<Vec<Evidence>> {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("report");
+    std::fs::write(&path, text).unwrap();
+    let context = ImportContext {
+        root: root.path(),
+        project_id: ProjectId::parse("p1").unwrap(),
+        imported_at: "2026-06-01T00:00:00Z".parse().unwrap(),
+        options,
+    };
+    let bytes = crate::input::read_report(&path, &Limits::DEFAULT)?;
+    import_report(&bytes, format, &context, &Limits::DEFAULT).map(|batch| batch.runs)
+}
