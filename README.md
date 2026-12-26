@@ -33,6 +33,71 @@ forktail-doctor --help
 
 The [scorecard](bench) measures how faithfully reports are read. Detection is listed there as not measured.
 
+## Offline dependency inventory
+
+To try the bundled Yarn Classic example, run this from the workspace root.
+
+```sh
+forktail-doctor inventory --lockfile bench/inventory/yarn.lock --scope worker
+forktail-doctor inventory --lockfile bench/inventory/yarn.lock --scope worker --format json
+```
+
+The example has three components in one scope. The CLI reads the adjacent
+`package.json` unless you provide `--manifest`. It lists direct and transitive
+relationships, runtime and development use, and unknown context. The JSON includes
+separate SHA-256 digests of the lockfile and manifest. The command never runs
+package scripts, creates evidence or changes the gate. The result always says
+`security_assessment: not_performed`.
+
+Supported entries with the same package and version count once. Multiple versions
+stay distinct. Missing or inferred links are flagged by `missing_edges`.
+Workspace membership remains unknown. Unsupported sources and unresolved usage
+are counted under `unresolved`. This describes inventory quality only.
+Malformed lockfiles, including entries without versions, are refused.
+
+### Advisory data metadata for imported reports
+
+If you know which advisory dataset an unsigned Yarn 1 or Bun audit used, you can
+supply a local JSON file with `--data-info`. Here is an example using fictional
+data. Times are UTC.
+
+```json
+{
+  "source": "synthetic",
+  "revision": "edition-1",
+  "published_at": "2026-01-02T08:00:00Z",
+  "acquired_at": "2026-01-02T09:00:00Z"
+}
+```
+
+```sh
+forktail-doctor import --format yarn-audit --input bench/cases/yarn-empty.jsonl \
+  --lockfile bench/inventory/yarn.lock --scope worker \
+  --observed-at 2026-01-02T10:00:00Z --data-info data-info.json --output json
+```
+
+Save the JSON as `data-info.json` before running the example. This historical
+example is intentionally incomplete. The metadata describes a report and is
+user-stated. Doctor does not download, verify or search a vulnerability database
+during import. Signed statements cannot be supplemented with these options.
+
+- The metadata file is limited to 4 KiB. Source is required. Source and revision
+  accept up to 256 ASCII letters, numbers, dots, hyphens, colons or underscores.
+- Data age starts at publication. Acquisition, observation and import are separate.
+  The report summary uses 24 hours. The gate uses the policy age limit. Exactly
+  at the limit the data is current. Reimporting a file cannot refresh publication.
+- With metadata attached, missing revision or times and inconsistent observation
+  times give `ADVISORY_DATA_UNKNOWN`. Acquisition before publication is rejected
+  at import. Expired data gives `ADVISORY_DATA_STALE`.
+- With both metadata and inventory attached, empty or unresolved inventories,
+  workspaces and missing or inferred links give `INVENTORY_INCOMPLETE`.
+  These gaps lead to exit 4 unless a blocker requires exit 3. Without metadata
+  the existing report policy is unchanged.
+- The run stores the inventory summary and the supplied metadata. A different
+  data revision produces a separate record. Older records stay unchanged.
+  Inventory counts never replace the declared scope counts or establish that
+  every component was checked.
+
 ## Supported reports
 
 | `--format` | Input | Notes |
