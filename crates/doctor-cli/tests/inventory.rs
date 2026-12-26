@@ -256,3 +256,34 @@ fn a_report_total_cannot_resolve_an_incomplete_attached_inventory() {
     assert_eq!(gate["checks"][0]["usable"], false);
     assert_eq!(gate["gaps"][0]["code"], "INVENTORY_INCOMPLETE");
 }
+
+#[test]
+fn offline_dashboard_embeds_only_inert_inventory_data() {
+    let desk = Desk::new();
+    let scope = "worker </script><b>demo</b>&";
+    let args = [
+        "inventory",
+        "--lockfile",
+        "inventory/yarn.lock",
+        "--scope",
+        scope,
+        "--format",
+        "html",
+    ];
+    let html = String::from_utf8(desk.run(&args, 0).stdout).unwrap();
+    assert!(html.starts_with("<!doctype html>"));
+    assert!(!html.contains(scope));
+    assert!(html.contains("default-src 'none'"));
+    let data = html
+        .split_once("id=\"payload\">")
+        .unwrap()
+        .1
+        .split_once("</script>")
+        .unwrap()
+        .0;
+    let parsed: Value = serde_json::from_str(data).unwrap();
+    let mut json_args = args;
+    json_args[6] = "json";
+    assert_eq!(parsed, desk.json(&json_args, 0));
+    assert!(!desk.data().exists());
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Dependency inventory · Forktail Doctor</title>
+<style>/*styles*/</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 19h18V7H11L9 4H3zM3 10h18"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="loupe" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 11h6"/></symbol>
+</defs></svg>
+<header><div class="wrap line">
+<div class="brand"><!--mark-->Forktail <span>Doctor</span></div>
+<span class="local">Offline report</span>
+<button id="details" aria-label="Report details"><svg><use href="#info"/></svg><span>Report details</span></button>
+<button id="export"><svg><use href="#down"/></svg>Export JSON</button>
+</div></header>
+<main class="wrap">
+<div class="intro">
+<div><div class="context"><svg><use href="#folder"/></svg><strong id="scope"></strong><span>/</span>Yarn Classic</div>
+<h1>Dependency inventory</h1></div>
+<div class="notice"><svg><use href="#shield"/></svg>Security assessment not run</div>
+</div>
+<section class="cards" aria-label="Inventory overview">
+<div class="card hero">
+<svg class="lines" viewBox="0 0 210 180" aria-hidden="true">
+<defs><pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r=".85" fill="#91e6ce" opacity=".24"/></pattern></defs>
+<rect width="210" height="180" fill="url(#grid)"/>
+<g fill="none" stroke="#51e9c0" stroke-width="1.8">
+<path d="M214 32h-39q-15 0-25 10L90 102q-10 10-10 28v56" opacity=".4"/>
+<path d="M220 78h-69q-12 0-22 10l-19 19q-10 10-10 24v58"/>
+<path d="M216 110h-44q-9 0-20 11l-18 18q-10 10-10 24v26" opacity=".6"/>
+<path d="M54 188v-84q0-12 10-22l19-19q12-12 12-24V-9" opacity=".3"/>
+<path d="M167 189v-27q0-10 8-18l10-10q6-6 14-6h20" opacity=".3"/>
+</g><g fill="#103e44" stroke="#65ebc7" stroke-width="2.5"><circle cx="132" cy="85" r="5"/><circle cx="80" cy="133" r="4"/><circle cx="175" cy="32" r="4"/><circle cx="54" cy="103" r="3"/><circle cx="142" cy="131" r="4"/></g>
+</svg>
+<h2><svg><use href="#cube"/></svg>Total components</h2>
+<div id="total"></div><div id="unique"></div>
+</div>
+<div class="card"><h2>Dependency usage</h2><div class="usage"><div id="donut"><strong id="ratio"></strong><small>runtime</small></div><div id="legend"></div></div></div>
+<div class="card"><h2>Dependency type</h2><div id="bars"></div></div>
+</section>
+<aside id="warning" hidden></aside>
+<section class="panel" aria-label="Component explorer">
+<div class="tabs" id="tabs">
+<button data-view="all"><span class="desktop-label">All components</span><span class="short-label">All</span> <span id="allCount"></span></button>
+<button data-view="multi">Multiple versions <span id="multiCount"></span></button>
+<button data-view="unresolved">Unresolved <span id="unknownCount"></span></button>
+</div>
+<div class="toolbar">
+<label class="search"><svg><use href="#loupe"/></svg><input type="search" id="q" autocomplete="off" placeholder="Search package or version" aria-label="Search package or version"><kbd>/</kbd></label>
+<select id="usage" aria-label="Filter by usage"><option value="">All usage</option><option value="runtime">Runtime</option><option value="development">Development</option><option value="unknown">Unknown</option></select>
+<select id="relation" aria-label="Filter by type"><option value="">All types</option><option value="direct">Direct</option><option value="transitive">Transitive</option><option value="unknown">Unknown</option></select>
+<button id="reset" hidden>Reset</button><div id="result" role="status"></div>
+</div>
+<div class="scroll"><table><thead><tr>
+<th aria-sort="ascending"><button data-sort="name">Package</button></th>
+<th>Installed version</th>
+<th><button data-sort="dependency_use">Usage</button></th>
+<th><button data-sort="relationship">Type</button></th>
+<th>Versions</th><th aria-label="View details"></th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+<div id="empty" hidden>No matching components. Try a different search or reset the filters.</div>
+<div class="pager"><span id="range"></span><button id="prev" aria-label="Previous page"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button><span id="page"></span><button id="next" aria-label="Next page"><svg><use href="#arrow"/></svg></button></div>
+</section>
+<footer>Forktail Doctor · Local inventory snapshot <span>No security assessment was performed.</span></footer>
+<dialog id="dialog" aria-labelledby="caption"><div class="line"><h2 id="caption"></h2><button id="close" aria-label="Close">×</button></div><div id="body"></div></dialog>
+<noscript>Enable JavaScript to explore this offline inventory.</noscript>
+</main>
+<script type="application/json" id="payload"><!--payload--></script>
+<script>/*app*/</script>
+</body></html>

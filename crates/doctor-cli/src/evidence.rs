@@ -87,7 +87,10 @@ fn read_lockfile(args: &Args) -> Result<Option<YarnLock>, Failure> {
 }
 
 pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
-    let json_output = wants_json(args, "--format")?;
+    let format = args.text("--format")?.unwrap_or("text");
+    if !matches!(format, "json" | "html" | "text") {
+        return Err(Failure::usage("--format must be text, json or html".into()));
+    }
     let scope = doctor_core::model::scope_name(
         args.text("--scope")?
             .unwrap_or(doctor_core::import::DEFAULT_SCOPE),
@@ -95,10 +98,17 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
     let lock =
         read_lockfile(args)?.ok_or_else(|| Failure::usage("--lockfile is required".into()))?;
     let inventory = lock.inventory();
-    if json_output {
-        return Outcome::json(
-            &json!({"schema_version":SCHEMA_VERSION,"scope":scope,"inventory":inventory,"security_assessment":"not_performed"}),
-        );
+    if format != "text" {
+        let report = json!({
+            "schema_version": SCHEMA_VERSION,
+            "scope": scope,
+            "inventory": inventory,
+            "security_assessment": "not_performed"
+        });
+        if format == "html" {
+            return Ok(crate::dashboard::render(&report));
+        }
+        return Outcome::json(&report);
     }
     let summary = &inventory.summary;
     let mut text = format!(

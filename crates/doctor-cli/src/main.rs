@@ -1,4 +1,5 @@
 mod args;
+mod dashboard;
 mod desk;
 mod evidence;
 mod monitor;
@@ -25,8 +26,8 @@ Inventory reads a local Yarn Classic lockfile. Nothing is sent over the network
 unless you allow it with monitor add-advisories.
 
 Reports
-  inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json]
-             Lists local dependencies without creating a security report
+  inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json|html]
+             Lists local dependencies. Save --format html output as an offline dashboard
   import     --format sarif|cyclonedx|bun-audit|yarn-audit --input FILE [--scope NAME]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]

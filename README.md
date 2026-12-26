@@ -55,6 +55,23 @@ Workspace membership remains unknown. Unsupported sources and unresolved usage
 are counted under `unresolved`. This describes inventory quality only.
 Malformed lockfiles, including entries without versions, are refused.
 
+### Interactive offline dashboard
+
+```sh
+forktail-doctor inventory --lockfile bench/inventory/yarn.lock --scope worker --format html > inventory.html
+```
+
+Open the saved file in a browser. The report includes its own styles, scripts and
+inventory data. It works offline without a server. Use the chart labels to filter
+the table or press `/` to search. Select a row to see every version of a package.
+The **Multiple versions** tab counts distinct package names while its table lists
+each corresponding component. **Export JSON** downloads the complete inventory
+even when filters are active.
+
+This is a snapshot. Regenerate it when the lockfile changes. The HTML contains
+package names, versions, scope and input digests. Keep it outside public folders
+for private projects.
+
 ### Advisory data metadata for imported reports
 
 If you know which advisory dataset an unsigned Yarn 1 or Bun audit used, you can
