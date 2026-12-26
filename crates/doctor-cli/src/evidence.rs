@@ -257,6 +257,10 @@ fn summary(evidence: &Evidence, now: Timestamp) -> Value {
         "revision": run.revision.as_ref().map(Revision::id),
         "revision_confidence": run.revision.as_ref().map(Revision::confidence),
         "attested_by": run.attestation,
+        "origin":run.origin,
+        "inventory":run.inventory,
+        "data":run.data,
+        "data_freshness":run.data.as_ref().map(|d|d.freshness(now,run.observed_at,SignedDuration::from_hours(FRESH_HOURS))),
         "observed_at": run.observed_at,
         "imported_at": run.imported_at,
         "freshness": freshness(age),
@@ -269,6 +273,38 @@ fn summary(evidence: &Evidence, now: Timestamp) -> Value {
         "warnings": evidence.warnings(),
         "policy": "not_evaluated",
     })
+}
+
+pub fn describe_inputs(
+    text: &mut String,
+    inventory: Option<&doctor_core::inventory::InventorySummary>,
+    data: Option<&doctor_core::model::AdvisoryData>,
+    age: Option<doctor_core::assessment::Freshness>,
+) {
+    if let Some(info) = inventory {
+        let _ = writeln!(
+            text,
+            "Inventory: {} components, {} with unresolved identity or context",
+            info.components, info.unresolved
+        );
+        if info.workspace || info.missing_edges {
+            text.push_str("Check workspace membership and missing or inferred dependency links.\n");
+        }
+    }
+    if let Some(data) = data {
+        let revision = data.revision.as_ref().map_or("unknown", |s| s.as_str());
+        let age = age.as_ref().map(label).unwrap_or_else(|| "unknown".into());
+        let date = |value: Option<Timestamp>| {
+            value.map_or_else(|| "unknown".to_owned(), |time| time.to_string())
+        };
+        let _ = writeln!(
+            text,
+            "Advisory data (user stated): {} revision {revision}, {age}, published {}, acquired {}",
+            data.source,
+            date(data.published_at),
+            date(data.acquired_at)
+        );
+    }
 }
 
 fn freshness(age: Option<SignedDuration>) -> &'static str {
@@ -317,7 +353,20 @@ fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp, is_decla
         || "not verified, stated by the report or the person importing it".into(),
         |Attestation { key_name, .. }| format!("signed with the trusted key {key_name}"),
     );
-    let _ = writeln!(text, "Origin: {origin}");
+    let _ = writeln!(text, "Origin: {}", label(&run.origin));
+    let _ = writeln!(text, "Verification: {origin}");
+    describe_inputs(
+        text,
+        run.inventory.as_ref(),
+        run.data.as_ref(),
+        run.data.as_ref().map(|d| {
+            d.freshness(
+                now,
+                run.observed_at,
+                SignedDuration::from_hours(FRESH_HOURS),
+            )
+        }),
+    );
     let observed = match (run.observed_at, run.age_at(now)) {
         (Some(time), Some(age)) => {
             let stale = if freshness(Some(age)) == "stale" {

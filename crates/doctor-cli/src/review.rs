@@ -286,6 +286,23 @@ pub fn gate(args: &Args) -> Result<Outcome, Failure> {
                 "Use: local review. Add --enforce to require verified evidence in a CI job\n",
             );
         }
+        for check in &report.checks {
+            if check.inventory.is_some() || check.data.is_some() {
+                let _ = writeln!(
+                    text,
+                    "{} in scope {} ({})",
+                    check.tool,
+                    check.scope,
+                    label(&check.origin)
+                );
+                crate::evidence::describe_inputs(
+                    &mut text,
+                    check.inventory.as_ref(),
+                    check.data.as_ref(),
+                    check.data_freshness,
+                );
+            }
+        }
         let open = describe_open_units(&report);
         if !open.is_empty() {
             let _ = writeln!(

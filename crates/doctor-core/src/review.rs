@@ -338,6 +338,14 @@ pub struct Check {
     pub run_id: RunId,
     pub provenance: Provenance,
     pub usable: bool,
+    #[serde(default)]
+    pub origin: crate::model::Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory: Option<crate::inventory::InventorySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<crate::model::AdvisoryData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_freshness: Option<crate::assessment::Freshness>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,6 +565,13 @@ fn evaluate(
                 scope: row.scope.clone(),
                 run_id: run.id.clone(),
                 provenance,
+                origin: run.origin,
+                inventory: run.inventory.clone(),
+                data: run.data.clone(),
+                data_freshness: run
+                    .data
+                    .as_ref()
+                    .map(|d| d.freshness(input.now, run.observed_at, policy.max_age())),
                 usable: is_trusted
                     && data_gap.is_none()
                     && problems.is_empty()

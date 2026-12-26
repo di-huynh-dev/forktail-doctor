@@ -115,6 +115,12 @@ pub struct UnitResult {
     pub state: UnitState,
     pub freshness: Option<Freshness>,
     pub provenance: Option<Provenance>,
+    #[serde(default)]
+    pub origin: Option<crate::model::Origin>,
+    #[serde(default)]
+    pub data_freshness: Option<Freshness>,
+    #[serde(default)]
+    pub data_revision: Option<SafeText>,
     pub reasons: Vec<Reason>,
     pub runs: Vec<RunId>,
     pub note: Option<SafeText>,
@@ -206,6 +212,9 @@ fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> U
         state,
         freshness: None,
         provenance: None,
+        origin: None,
+        data_freshness: None,
+        data_revision: None,
         reasons: Vec::new(),
         runs: Vec::new(),
         note,
@@ -273,6 +282,12 @@ fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> U
     UnitResult {
         freshness: Some(freshness),
         provenance: Some(provenance),
+        origin: Some(run.origin),
+        data_freshness: run
+            .data
+            .as_ref()
+            .map(|d| d.freshness(input.now, run.observed_at, policy.max_age())),
+        data_revision: run.data.as_ref().and_then(|d| d.revision.clone()),
         reasons: reasons
             .into_iter()
             .filter_map(|(applies, reason)| applies.then_some(reason))
