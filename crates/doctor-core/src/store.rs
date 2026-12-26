@@ -3,6 +3,7 @@ mod monitor;
 mod query;
 mod release;
 mod review;
+mod scan;
 mod scope;
 mod trust;
 
@@ -65,6 +66,7 @@ pub struct DeletionPreview {
     pub findings: u64,
     pub snapshots: u64,
     pub decisions: u64,
+    pub scans: u64,
     pub approximate_bytes: u64,
 }
 
@@ -420,6 +422,12 @@ impl Store {
                     params![project.as_str(), before.map(Timestamp::as_millisecond)],
                 )
                 .map_err(storage_error)?;
+            transaction
+                .execute(
+                    "DELETE FROM scans WHERE project_id = ?1 AND (?2 IS NULL OR scanned_ms < ?2)",
+                    params![project.as_str(), before.map(Timestamp::as_millisecond)],
+                )
+                .map_err(storage_error)?;
             let statement = match before {
                 Some(_) => DELETE_OLD,
                 None => "DELETE FROM projects WHERE id = ?1 AND ?2 IS NULL",
@@ -452,6 +460,7 @@ fn preview(
             (SELECT COUNT(*) FROM findings WHERE run_id IN (SELECT id FROM doomed)),
             (SELECT COUNT(DISTINCT snapshot_id) FROM snapshot_runs WHERE run_id IN (SELECT id FROM doomed)),
             (SELECT COUNT(*) FROM decisions WHERE project_id = ?1 AND ?2 IS NULL),
+            (SELECT COUNT(*) FROM scans WHERE project_id = ?1 AND (?2 IS NULL OR scanned_ms < ?2)),
             (SELECT COALESCE(SUM(LENGTH(record) + LENGTH(components)), 0) FROM doomed)
             + (SELECT COALESCE(SUM(LENGTH(record)), 0) FROM findings WHERE run_id IN (SELECT id FROM doomed))"
     );
@@ -466,7 +475,8 @@ fn preview(
                     findings: row.get(2)?,
                     snapshots: row.get(3)?,
                     decisions: row.get(4)?,
-                    approximate_bytes: row.get(5)?,
+                    scans: row.get(5)?,
+                    approximate_bytes: row.get(6)?,
                 })
             },
         )

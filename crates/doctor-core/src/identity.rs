@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt::Write};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Result,
+    Error, Result,
     model::{FindingId, FindingKey},
 };
 
@@ -31,6 +31,13 @@ fn to_hex(bytes: &[u8]) -> String {
 
 pub fn digest_text<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
     digest(parts.into_iter().map(str::as_bytes))
+}
+
+pub fn random_token() -> Result<String> {
+    let mut bytes = [0; 24];
+    aws_lc_rs::rand::fill(&mut bytes)
+        .map_err(|_| Error::Storage("this computer gave no random numbers"))?;
+    Ok(to_hex(&bytes))
 }
 
 #[derive(Default)]

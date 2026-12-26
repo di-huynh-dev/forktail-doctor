@@ -1,0 +1,305 @@
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+};
+
+use serde_json::{Value, json};
+
+const MARKER: &str = "<img src=x onerror=alert(1)>";
+
+struct Desk(tempfile::TempDir);
+
+impl Desk {
+    fn new() -> Self {
+        let desk = Self(tempfile::tempdir().unwrap());
+        fs::create_dir(desk.path("app")).unwrap();
+        desk
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    fn command(&self, words: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_forktail-doctor"));
+        command
+            .args(words)
+            .arg("--data-dir")
+            .arg(self.path("data"))
+            .arg("--project")
+            .arg(self.path("app"))
+            .env("PATH", "");
+        command
+    }
+
+    fn run(&self, words: &[&str]) -> Value {
+        let output = self.command(words).output().unwrap();
+        serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)))
+    }
+
+    fn import(&self, rules: &[(&str, &str)], time: &str) {
+        let results: Vec<_> = rules
+            .iter()
+            .map(|(rule, level)| {
+                json!({"ruleId": rule, "level": level, "message": {"text": "Synthetic"},
+                    "partialFingerprints": {"place": rule},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/a.js"}, "region": {"startLine": 3}}}]})
+            })
+            .collect();
+        let driver = json!({"name": "Checker", "rules": [{"id": "one", "shortDescription": {"text": MARKER},
+            "properties": {"security-severity": "9.5"}}, {"id": "two"}, {"id": "three"}]});
+        let report = json!({"version": "2.1.0", "runs": [{"tool": {"driver": driver},
+            "invocations": [{"executionSuccessful": true}], "results": results}]});
+        let path = self.path("report.sarif");
+        fs::write(&path, report.to_string()).unwrap();
+        self.run(&[
+            "import",
+            "--format",
+            "sarif",
+            "--input",
+            path.to_str().unwrap(),
+            "--category",
+            "source-security",
+            "--ruleset",
+            "v1",
+            "--observed-at",
+            time,
+            "--output",
+            "json",
+        ]);
+    }
+
+    fn serve(&self) -> Server {
+        let mut child = self
+            .command(&["web"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let start = line.find("http://127.0.0.1:").expect(&line) + "http://".len();
+        let (host, rest) = line[start..].trim().split_once('/').unwrap();
+        let (token, place) = rest.split_once('/').unwrap();
+        Server {
+            child,
+            host: host.into(),
+            token: token.into(),
+            place: place.into(),
+        }
+    }
+}
+
+struct Server {
+    child: Child,
+    host: String,
+    token: String,
+    place: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Server {
+    fn send(&self, request: &str) -> (u16, String, String) {
+        let mut stream = TcpStream::connect(&self.host).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, head.to_lowercase(), body.into())
+    }
+
+    fn get(&self, path: &str) -> (u16, String, String) {
+        self.send(&format!(
+            "GET /{}/{path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+            self.token, self.host
+        ))
+    }
+
+    fn json(&self, path: &str) -> Value {
+        let (status, head, body) = self.get(path);
+        assert_eq!(status, 200, "{body}");
+        assert!(head.contains("application/json"));
+        serde_json::from_str(&body).unwrap()
+    }
+
+    fn report(&self) -> Value {
+        let projects = self.json("api/projects");
+        let id = projects["projects"][0]["id"].as_str().unwrap();
+        assert!(self.place.contains(id), "{}", self.place);
+        self.json(&format!("api/projects/{id}"))
+    }
+}
+
+fn coverage<'a>(report: &'a Value, category: &str) -> Vec<&'a Value> {
+    let rows = report["coverage"].as_array().unwrap().iter();
+    rows.filter(|row| row["category"] == category).collect()
+}
+
+#[test]
+fn only_a_holder_of_the_address_can_read_and_nothing_can_be_written() {
+    let desk = Desk::new();
+    desk.import(&[("one", "error")], "2026-01-01T00:00:00Z");
+    let server = desk.serve();
+    let (host, token) = (&server.host, &server.token);
+    assert!(token.len() >= 32);
+    let (status, head, page) = server.get("");
+    assert_eq!(status, 200);
+    for part in [
+        "default-src 'none'",
+        "frame-ancestors 'none'",
+        "no-store",
+        "nosniff",
+        "no-referrer",
+    ] {
+        assert!(head.contains(part), "{part}: {head}");
+    }
+    assert!(!head.contains("access-control-allow-origin"));
+    assert!(!page.contains("unsafe-inline") && !page.contains("https://"));
+    for name in ["app.js", "style.css", "icon.svg"] {
+        assert_eq!(server.get(name).0, 200, "{name}");
+    }
+    for (expected, line, host) in [
+        (404, "GET / HTTP/1.1".to_string(), host.as_str()),
+        (404, "GET /api/projects HTTP/1.1".into(), host),
+        (
+            404,
+            format!("GET /{}/ HTTP/1.1", "0".repeat(token.len())),
+            host,
+        ),
+        (403, format!("GET /{token}/ HTTP/1.1"), "evil.example"),
+        (405, format!("POST /{token}/api/projects HTTP/1.1"), host),
+        (404, format!("GET /{token}/../doctor.db HTTP/1.1"), host),
+        (
+            404,
+            format!("GET /{token}/api/projects/prj-0 HTTP/1.1"),
+            host,
+        ),
+        (400, "nonsense".into(), host),
+    ] {
+        let (status, _, body) = server.send(&format!("{line}\r\nHost: {host}\r\n\r\n"));
+        assert_eq!(status, expected, "{line}");
+        assert!(!body.contains(token.as_str()));
+    }
+    let _idle = TcpStream::connect(&server.host).unwrap();
+    assert_eq!(server.get("").0, 200);
+}
+
+#[test]
+fn the_page_shows_the_latest_results_with_their_history() {
+    let desk = Desk::new();
+    desk.import(
+        &[("one", "error"), ("two", "warning")],
+        "2026-01-01T00:00:00Z",
+    );
+    desk.import(&[("two", "warning")], "2026-01-02T00:00:00Z");
+    desk.import(
+        &[("one", "error"), ("two", "warning"), ("three", "note")],
+        "2026-01-03T00:00:00Z",
+    );
+    let server = desk.serve();
+    let report = server.report();
+    assert_eq!(report["project"]["name"], "app");
+    assert!(!report.to_string().contains(desk.0.path().to_str().unwrap()));
+    assert_eq!(report["summary"]["source_security"]["critical"], 1);
+    assert_eq!(report["summary"]["dependencies"], Value::Null);
+    assert_eq!(report["steps"][0]["subject"], "one");
+    let findings = report["findings"].as_array().unwrap();
+    let change = |rule: &str| {
+        let found = findings.iter().find(|finding| finding["rule"] == rule);
+        found.unwrap()["change"].clone()
+    };
+    assert_eq!(change("one"), "reopened");
+    assert_eq!(change("two"), "persistent");
+    assert_eq!(change("three"), "new");
+    assert_eq!(findings[0]["title"], MARKER);
+    assert_eq!(findings[0]["place"], "src/a.js:3");
+    assert_eq!(findings[0]["status"], "open");
+    assert_eq!(findings[0]["first_reported"], "2026-01-01T00:00:00Z");
+
+    let history = report["history"].as_array().unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0]["at"], "2026-01-03T00:00:00Z");
+    assert_eq!(
+        history[0]["changes"],
+        json!({"new": 1, "reopened": 1, "still_reported": 1, "resolved": 0, "no_longer_reported": 0})
+    );
+    assert_eq!(history[1]["changes"]["resolved"], 1);
+    assert_eq!(history[1]["reported"]["critical"], 0);
+    assert_eq!(history[2]["changes"], Value::Null);
+    assert_eq!(coverage(&report, "source_security")[0]["state"], "checked");
+    assert_eq!(coverage(&report, "secrets")[0]["state"], "not_scanned");
+
+    let id = findings[0]["id"].as_str().unwrap();
+    desk.run(&[
+        "decide",
+        "--finding",
+        id,
+        "--disposition",
+        "false-positive",
+        "--reason",
+        "Not used",
+        "--format",
+        "json",
+    ]);
+    let report = server.report();
+    assert_eq!(report["summary"]["source_security"]["critical"], 0);
+    assert_eq!(report["set_aside"], 1);
+    let found = report["findings"].as_array().unwrap();
+    let found = found.iter().find(|finding| finding["id"] == id).unwrap();
+    assert_eq!(found["status"], "false_positive");
+}
+
+#[test]
+fn parts_that_a_scan_could_not_check_stay_visible() {
+    let desk = Desk::new();
+    fs::write(desk.path("app").join("a.js"), "x").unwrap();
+    fs::write(desk.path("app").join("go.sum"), "").unwrap();
+    let scan = desk.run(&["scan", "--format", "json"]);
+    let server = desk.serve();
+    let report = server.report();
+    assert_eq!(report["history"].as_array().unwrap().len(), 1);
+    assert_eq!(report["history"][0]["is_scan"], true);
+    for category in ["dependencies", "secrets", "source_security", "container"] {
+        let rows = coverage(&report, category);
+        assert_eq!(rows.len(), 1, "{category}");
+        assert_eq!(rows[0]["state"], "not_scanned");
+        let same = coverage(&scan, category);
+        assert_eq!(rows[0]["detail"], same[0]["detail"]);
+    }
+    assert_eq!(report["summary"]["dependencies"], Value::Null);
+
+    desk.import(&[("one", "error")], "2026-01-01T00:00:00Z");
+    let report = server.report();
+    let states: Vec<_> = coverage(&report, "source_security")
+        .iter()
+        .map(|row| row["state"].clone())
+        .collect();
+    assert_eq!(states, ["not_scanned", "checked"]);
+}
+
+#[test]
+fn text_from_reports_is_never_used_as_markup() {
+    let script = include_str!("../src/web/app.js");
+    for name in [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "eval(",
+    ] {
+        assert!(!script.contains(name), "{name}");
+    }
+}

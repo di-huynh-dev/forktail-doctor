@@ -828,6 +828,7 @@ fn delete(args: &Args, days: Option<i64>) -> Result<Outcome, Failure> {
         findings,
         snapshots,
         decisions,
+        scans,
         approximate_bytes,
         ..
     } = affected;
@@ -837,7 +838,7 @@ fn delete(args: &Args, days: Option<i64>) -> Result<Outcome, Failure> {
         "This would delete"
     };
     let mut text = format!(
-        "{verb} {imports} imports, {runs} runs, {findings} findings, {snapshots} snapshots and {decisions} decisions, about {} KB\n",
+        "{verb} {imports} imports, {runs} runs, {findings} findings, {snapshots} snapshots, {scans} scan summaries and {decisions} decisions, about {} KB\n",
         approximate_bytes.div_ceil(1024)
     );
     text.push_str("Project files are not touched. Copies you exported earlier are not removed\n");

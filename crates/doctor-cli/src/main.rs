@@ -13,6 +13,7 @@ mod scope;
 mod snapshot;
 mod tools;
 mod trust;
+mod web;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 
@@ -28,6 +29,11 @@ Usage: forktail-doctor inspect [DIRECTORY]
 inspect lists root manifests and checks for a .git marker. No security checks are run.
 Inventory reads a local Yarn Classic lockfile. Nothing is sent over the network
 unless you allow it with scan --online or monitor add-advisories.
+
+Web app
+  web        [--port N]
+             Shows the stored results in your browser, for reading only. It answers only
+             on this computer, at an address that changes every time. Stop it with Ctrl+C
 
 Scan
   scan       [--online] [--rules PATH] [--all] [--timeout SECONDS] [--format text|json]
@@ -124,6 +130,12 @@ const COMMANDS: &[Entry] = &[
         run: scan::scan,
         options: &["--project", "--rules", "--timeout", "--format"],
         switches: &["--online", "--all"],
+    },
+    Entry {
+        name: "web",
+        run: web::web,
+        options: &["--project", "--port"],
+        switches: &[],
     },
     Entry {
         name: "inventory",

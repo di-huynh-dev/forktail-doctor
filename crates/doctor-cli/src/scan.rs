@@ -12,12 +12,10 @@ use doctor_core::{
     evidence::{Counts, Evidence},
     import::{DEFAULT_SCOPE, ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
-    model::{
-        Category, Completeness, DependencyUse, Finding, Origin, Revision, RunId, RunStatus,
-        Severity,
-    },
+    model::{Category, DependencyUse, Finding, Origin, Revision, Severity},
     plan::{Step, StepKind, TargetSource, plan},
     review::{Change, diff, open_findings},
+    scan::{ScanCheck as Check, ScanRecord, ScanState as State},
     schema::SCHEMA_VERSION,
     yarn_lock::YarnLock,
 };
@@ -38,7 +36,7 @@ const WORKERS: usize = 4;
 const DEFAULT_TIMEOUT_SECONDS: u64 = 600;
 const SHOWN_STEPS: usize = 10;
 const SHOWN_PLACES: usize = 3;
-const SCANNED: [Category; 3] = [
+pub const SCANNED: [Category; 3] = [
     Category::Dependencies,
     Category::SourceSecurity,
     Category::Secrets,
@@ -97,29 +95,6 @@ static SEMGREP: Tool = Tool {
     ),
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum State {
-    Checked,
-    Unconfirmed,
-    Incomplete,
-    Failed,
-    NotScanned,
-    NothingToCheck,
-}
-
-#[derive(Serialize)]
-struct Check {
-    category: Category,
-    tool: Option<&'static str>,
-    scope: String,
-    state: State,
-    detail: Option<String>,
-    checked: Option<u64>,
-    skipped: Option<u64>,
-    run_id: Option<RunId>,
-}
-
 #[derive(Default, Serialize)]
 struct Changes {
     new: usize,
@@ -144,24 +119,22 @@ struct Work {
     checks: Vec<Check>,
 }
 
-impl Check {
-    fn without_run(
-        category: Category,
-        tool: Option<&'static str>,
-        scope: &str,
-        state: State,
-        detail: impl Into<String>,
-    ) -> Self {
-        Self {
-            category,
-            tool,
-            scope: plain(scope),
-            state,
-            detail: Some(plain(&detail.into())),
-            checked: None,
-            skipped: None,
-            run_id: None,
-        }
+fn without_run(
+    category: Category,
+    tool: Option<&'static str>,
+    scope: &str,
+    state: State,
+    detail: impl Into<String>,
+) -> Check {
+    Check {
+        category,
+        tool: tool.map(str::to_string),
+        scope: plain(scope),
+        state,
+        detail: Some(plain(&detail.into())),
+        checked: None,
+        skipped: None,
+        run_id: None,
     }
 }
 
@@ -180,7 +153,7 @@ fn missing(tool: &Tool) -> String {
 
 impl Work {
     fn add(&mut self, tool: &'static Tool, scope: &str, state: State, detail: impl Into<String>) {
-        self.checks.push(Check::without_run(
+        self.checks.push(without_run(
             tool.category,
             Some(tool.name),
             scope,
@@ -198,7 +171,7 @@ impl Work {
     ) {
         let found = find_lockfiles(snapshot);
         if found.is_empty() {
-            self.checks.push(Check::without_run(
+            self.checks.push(without_run(
                 Category::Dependencies,
                 None,
                 DEFAULT_SCOPE,
@@ -210,7 +183,7 @@ impl Work {
             let (manager, folder) = match item {
                 Found::Lockfile(manager, folder) => (manager, folder),
                 Found::Unsupported(folder, reason) => {
-                    self.checks.push(Check::without_run(
+                    self.checks.push(without_run(
                         Category::Dependencies,
                         None,
                         &scope_of(&folder),
@@ -394,21 +367,9 @@ fn explain(tool: &Tool, result: &Result<i32, Problem>, limit: Duration) -> Optio
     }
 }
 
-fn state_of(evidence: &Evidence) -> State {
-    if evidence.run().status == RunStatus::Failed {
-        return State::Failed;
-    }
-    match evidence.coverage().first().map(|row| row.completeness) {
-        Some(Completeness::Complete) => State::Checked,
-        Some(Completeness::Partial) => State::Incomplete,
-        Some(Completeness::Failed) => State::Failed,
-        _ => State::Unconfirmed,
-    }
-}
-
 fn check_of(tool: &Tool, evidence: &Evidence) -> Check {
     let row = evidence.coverage().first();
-    let state = state_of(evidence);
+    let state = State::of(evidence);
     let mut detail: Vec<_> = match state {
         State::Checked => Vec::new(),
         _ => row
@@ -421,7 +382,7 @@ fn check_of(tool: &Tool, evidence: &Evidence) -> Check {
     detail.extend(tool.note.map(str::to_string));
     Check {
         category: tool.category,
-        tool: Some(tool.name),
+        tool: Some(tool.name.into()),
         scope: evidence.run().scope.to_string(),
         state,
         detail: (!detail.is_empty()).then(|| detail.join(". ")),
@@ -452,7 +413,7 @@ fn keep_results(
     for (job, result) in finished {
         let tool = job.tool;
         let failed = |reason| {
-            Check::without_run(
+            without_run(
                 tool.category,
                 Some(tool.name),
                 &job.scope,
@@ -542,7 +503,7 @@ fn compare(
     changes
 }
 
-fn count<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
+pub fn count<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
     let mut counts = Counts::default();
     for finding in findings {
         *match finding.severity {
@@ -634,6 +595,7 @@ impl Report {
         for check in &self.checks {
             let tool = check
                 .tool
+                .as_ref()
                 .map(|tool| format!(", {tool}"))
                 .unwrap_or_default();
             let _ = writeln!(
@@ -727,10 +689,14 @@ fn title(step: &Step) -> String {
                         Some(true) => ", a version with possible breaking changes",
                         _ => "",
                     };
-                    format!(
-                        "Update {subject}{installed} to {} or later{major}",
-                        target.version
-                    )
+                    let wanted = match (&target.version, &target.later_than) {
+                        (Some(version), _) => format!("{version} or later"),
+                        (None, later_than) => {
+                            let last = later_than.as_deref().unwrap_or("this one");
+                            format!("a version later than {last}")
+                        }
+                    };
+                    format!("Update {subject}{installed} to {wanted}{major}")
                 }
                 None => {
                     format!(
@@ -854,7 +820,7 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     let mut checks = work.checks;
     checks.extend(results.checks);
     checks.extend(NOT_COVERED.map(|category| {
-        Check::without_run(
+        without_run(
             category,
             None,
             DEFAULT_SCOPE,
@@ -872,6 +838,15 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
             check.scope.clone(),
         )
     });
+    desk.store.save_scan(
+        &desk.project,
+        &ScanRecord {
+            scanned_at: desk.now,
+            revision: snapshot.revision.clone(),
+            has_changes: snapshot.has_changes,
+            checks: checks.clone(),
+        },
+    )?;
     let summary = SCANNED
         .into_iter()
         .map(|category| {

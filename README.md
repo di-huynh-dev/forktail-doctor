@@ -13,6 +13,7 @@ cargo build --release --locked
 alias forktail-doctor="$PWD/target/release/forktail-doctor"
 
 forktail-doctor scan --project .
+forktail-doctor web --project .
 forktail-doctor inspect .
 forktail-doctor import --project . --format sarif --input fixtures/sample.sarif
 forktail-doctor report --project . --latest --format json
@@ -61,9 +62,21 @@ What happens to your project:
 - No package name is sent when a package comes from another registry, Git or a folder, or when `.npmrc`, `.yarnrc` or `bunfig.toml` in the project names another host.
 - Programs inside the project folder are never run.
 
+### Seeing the results in a browser
+
+```sh
+forktail-doctor web
+```
+
+Open the address that it prints. The page has four views: an overview with the open issues of each area and what to do first, all issues with search and filters, the history of checks, and what was not scanned. It shows results from `scan` and from imported reports, and it loads new results when you return to the tab.
+
+The page is only for reading. To record a decision, copy the command that an issue shows. The server listens only on this computer, and the address contains a random part that changes at every start. Anyone on this computer who has the address can read the results while the command runs, so do not share it. Nothing is loaded from the internet.
+
+### Limits
+
 Workspaces, other lockfiles, containers and infrastructure files are not scanned yet. Lockfiles that are not supported are listed as gaps.
 
-The first steps are ordered by severity, with packages used only for development later. A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. For `bun audit` the version comes from the affected range, so check that it exists.
+The first steps are ordered by severity, with packages used only for development later. A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. `bun audit` does not, so the version comes from the affected range. When the range only names the last affected version, the step asks for a later one. Check that it exists.
 
 Findings with an accepted risk or a false positive decision are counted separately and return when they become more severe.
 

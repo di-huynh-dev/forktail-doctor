@@ -1,7 +1,4 @@
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::{cmp::Reverse, collections::BTreeMap};
 
 use semver::Version;
 use serde::Serialize;
@@ -31,7 +28,8 @@ pub enum TargetSource {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Target {
-    pub version: String,
+    pub version: Option<String>,
+    pub later_than: Option<String>,
     pub source: TargetSource,
     pub is_major: Option<bool>,
 }
@@ -192,24 +190,48 @@ fn bounds<'a>(range: &'a str, operators: &'a [&str]) -> impl Iterator<Item = Ver
     found.into_iter()
 }
 
+fn just_after(version: &Version) -> Version {
+    Version::new(
+        version.major,
+        version.minor,
+        version.patch.saturating_add(1),
+    )
+}
+
 fn find_target(installed: Option<&str>, group: &[&Finding]) -> (Option<Target>, usize) {
     let current = installed.and_then(|version| Version::parse(version).ok());
-    let mut candidates = BTreeSet::new();
+    let is_newer = |version: &Version| current.as_ref().is_none_or(|current| version > current);
+    let lacks_fixes = group
+        .iter()
+        .all(|finding| finding.reported_fixes.is_empty());
+    let mut candidates: BTreeMap<Version, Option<Version>> = BTreeMap::new();
     let mut solvable = Vec::new();
     for finding in group {
         let fixes = finding.reported_fixes.iter();
         let mut found: Vec<_> = fixes
             .flat_map(|fix| bounds(fix.as_str(), &[">=", "=", ""]).collect::<Vec<_>>())
+            .map(|version| (version, None))
             .collect();
         if found.is_empty()
             && let Some(range) = &finding.affected_range
         {
-            found.extend(bounds(range.as_str(), &["<"]));
+            found.extend(bounds(range.as_str(), &["<"]).map(|version| (version, None)));
+            if lacks_fixes {
+                let last = bounds(range.as_str(), &["<="]);
+                found.extend(last.map(|version| (just_after(&version), Some(version))));
+            }
         }
-        found.retain(|version| current.as_ref().is_none_or(|current| version > current));
+        found.retain(|(version, _)| is_newer(version));
         if !found.is_empty() {
             solvable.push(*finding);
-            candidates.extend(found);
+        }
+        for (version, later_than) in found {
+            let known = candidates
+                .entry(version)
+                .or_insert_with(|| later_than.clone());
+            if later_than.is_none() {
+                *known = None;
+            }
         }
     }
     let settles = |version: &Version| {
@@ -229,17 +251,22 @@ fn find_target(installed: Option<&str>, group: &[&Finding]) -> (Option<Target>, 
             !is_affected && is_fixed
         })
     };
-    let Some(version) = candidates.into_iter().find(settles) else {
+    let Some((version, later_than)) = candidates.into_iter().find(|(version, _)| settles(version))
+    else {
         return (None, group.len());
     };
     let is_reported = solvable
         .iter()
         .all(|finding| !finding.reported_fixes.is_empty());
+    let is_major = current.and_then(|current| {
+        let is_major = current.major != version.major
+            || (current.major == 0 && current.minor != version.minor);
+        (is_major || later_than.is_none()).then_some(is_major)
+    });
     let target = Target {
-        is_major: current.map(|current| {
-            current.major != version.major || (current.major == 0 && current.minor != version.minor)
-        }),
-        version: version.to_string(),
+        is_major,
+        version: later_than.is_none().then(|| version.to_string()),
+        later_than: later_than.map(|version| version.to_string()),
         source: if is_reported {
             TargetSource::ReportedFix
         } else {
@@ -293,10 +320,11 @@ mod tests {
         let findings: Vec<_> = issues.iter().map(|issue| finding("left", issue)).collect();
         let steps = plan(&findings);
         assert_eq!(steps.len(), 1);
-        let version = steps[0]
-            .target
-            .as_ref()
-            .map(|target| target.version.clone());
+        let version = steps[0].target.as_ref().map(|target| {
+            let later_than = target.later_than.as_ref();
+            let later_than = later_than.map(|version| format!("after {version}"));
+            target.version.clone().or(later_than).unwrap()
+        });
         (version, steps[0].without_target)
     }
 
@@ -337,6 +365,13 @@ mod tests {
             fix: None,
             ..ISSUE
         };
+        assert_eq!(target(&[open]), (Some("after 9.0.0".into()), 0));
+        let open = Issue {
+            id: 2,
+            affected: ">=0.5.0",
+            fix: None,
+            ..ISSUE
+        };
         assert_eq!(target(&[open]), (None, 1));
         let open = Issue {
             id: 2,
@@ -345,6 +380,22 @@ mod tests {
             ..ISSUE
         };
         assert_eq!(target(&[ISSUE, open]), (Some("1.2.0".into()), 1));
+    }
+
+    #[test]
+    fn a_report_without_fixes_never_suggests_a_version_it_calls_affected() {
+        let ranged = |id, affected| Issue {
+            id,
+            affected,
+            fix: None,
+            ..ISSUE
+        };
+        let known = [ranged(1, "<1.4.0"), ranged(2, "<=1.5.2")];
+        assert_eq!(target(&known), (Some("after 1.5.2".into()), 0));
+        let known = [ranged(1, "<1.5.3"), ranged(2, "<=1.5.2")];
+        assert_eq!(target(&known), (Some("1.5.3".into()), 0));
+        let known = [ranged(1, "<=1.5.2"), ranged(2, ">=1.5.0 <=2.1.0")];
+        assert_eq!(target(&known), (Some("after 2.1.0".into()), 0));
     }
 
     #[test]
@@ -359,7 +410,7 @@ mod tests {
             let findings = [finding("left", &ranged(installed))];
             let step = plan(&findings).remove(0);
             let target = step.target.unwrap();
-            assert_eq!(target.version, "2.0.0");
+            assert_eq!(target.version.as_deref(), Some("2.0.0"));
             assert_eq!(target.source, TargetSource::OutsideAffectedRange);
             assert_eq!(target.is_major, is_major);
         }

@@ -23,6 +23,7 @@ pub mod release;
 pub mod remote;
 pub mod review;
 pub mod sarif;
+pub mod scan;
 pub mod schedule;
 pub mod schema;
 pub mod store;
