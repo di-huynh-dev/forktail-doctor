@@ -162,3 +162,25 @@ fn a_cancelled_scan_stops_every_process_and_stores_nothing() {
     let mut left = fs::read_dir(desk.path("data")).unwrap().flatten();
     assert!(!left.any(|entry| entry.file_name().to_string_lossy().starts_with("scan-")));
 }
+
+#[test]
+fn a_tool_that_takes_too_long_is_explained_without_command_line_hints() {
+    let desk = Desk::new();
+    desk.tool("gitleaks", "sleep 60");
+    let options = ScanOptions {
+        timeout: Duration::from_millis(200),
+        ..desk.options()
+    };
+    let watch = Watch {
+        is_cancelled: &AtomicBool::new(false),
+        on_progress: &|_| {},
+    };
+    let mut doctor = desk.doctor();
+    let report = doctor
+        .scan(desk.path("app"), &options, false, &watch)
+        .unwrap();
+    let mut details = report.coverage.iter().filter_map(|row| row.detail.as_ref());
+    let slow = details.find(|detail| detail.contains("took longer"));
+    let slow = slow.expect("the slow tool is reported");
+    assert!(slow.ends_with("was stopped"), "{slow}");
+}

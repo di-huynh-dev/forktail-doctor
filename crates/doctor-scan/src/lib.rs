@@ -477,7 +477,12 @@ fn run_jobs(
         .collect()
 }
 
-fn explain(tool: &Tool, result: &Result<i32, Problem>, limit: Duration) -> Option<String> {
+fn explain(
+    tool: &Tool,
+    result: &Result<i32, Problem>,
+    limit: Duration,
+    is_embedded: bool,
+) -> Option<String> {
     let name = tool.name;
     match result {
         Ok(code) if tool.codes.contains(code) => None,
@@ -487,8 +492,13 @@ fn explain(tool: &Tool, result: &Result<i32, Problem>, limit: Duration) -> Optio
             Some(format!("{name} was stopped before it finished"))
         }
         Err(Problem::TimedOut) => Some(format!(
-            "{name} took longer than {} seconds and was stopped. Allow more time with --timeout",
-            limit.as_secs()
+            "{name} took longer than {} seconds and was stopped{}",
+            limit.as_secs(),
+            if is_embedded {
+                ""
+            } else {
+                ". Allow more time with --timeout"
+            }
         )),
     }
 }
@@ -530,6 +540,7 @@ fn keep_results(
     snapshot: &Snapshot,
     finished: Vec<Finished>,
     limit: Duration,
+    is_embedded: bool,
 ) -> Result<Results, Error> {
     let mut results = Results {
         checks: Vec::new(),
@@ -549,7 +560,7 @@ fn keep_results(
                 reason,
             )
         };
-        if let Some(reason) = explain(tool, &result, limit) {
+        if let Some(reason) = explain(tool, &result, limit, is_embedded) {
             results.checks.push(failed(reason));
             continue;
         }
@@ -671,7 +682,15 @@ impl Scan {
         if watch.is_cancelled.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let results = keep_results(store, project, now, &self.snapshot, finished, self.timeout)?;
+        let results = keep_results(
+            store,
+            project,
+            now,
+            &self.snapshot,
+            finished,
+            self.timeout,
+            self.toolbox.is_embedded,
+        )?;
         let mut checks = work.checks;
         checks.extend(results.checks);
         checks.extend(NOT_COVERED.map(|category| {
