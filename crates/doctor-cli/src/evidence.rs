@@ -1,15 +1,20 @@
-use std::{collections::HashSet, fmt::Write};
+use std::{collections::HashSet, fmt::Write, path::Path};
 
 use doctor_core::{
     evidence::{Counts, Evidence},
     impact,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
-    model::{Category, Disposition, Finding, Revision, RevisionConfidence, RunId, Severity},
+    model::{
+        Category, DependencyUse, Disposition, Finding, Revision, RevisionConfidence, RunId,
+        Severity,
+    },
     providers::PROVIDERS,
+    release::SCOPE_UNKNOWN,
     schema::SCHEMA_VERSION,
     store::{DeletionPreview, FindingFilter, FindingRow},
     trust::{Attestation, SignedStatement, attested_options},
+    yarn_lock::YarnLock,
 };
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -29,7 +34,9 @@ const ROWS: u32 = 100;
 const FRESH_HOURS: i64 = 24;
 const DEFAULT_RETENTION_DAYS: i64 = 90;
 
-const STATED_OPTIONS: [&str; 8] = [
+const USES: &str = "runtime, development, unknown";
+
+const STATED_OPTIONS: [&str; 10] = [
     "--category",
     "--scope",
     "--revision",
@@ -38,6 +45,8 @@ const STATED_OPTIONS: [&str; 8] = [
     "--observed-at",
     "--skipped",
     "--confirm-complete",
+    "--lockfile",
+    "--manifest",
 ];
 
 pub fn wants_json(args: &Args, option: &str) -> Result<bool, Failure> {
@@ -53,6 +62,29 @@ pub fn revision(value: &str) -> Result<Revision, Failure> {
         .map_err(|error| Failure::about("--revision", error))
 }
 
+fn read_lockfile(args: &Args) -> Result<Option<YarnLock>, Failure> {
+    let manifest = args.path("--manifest")?;
+    let Some(lockfile) = args.path("--lockfile")? else {
+        return match manifest {
+            Some(_) => Err(Failure::usage("--manifest needs --lockfile".into())),
+            None => Ok(None),
+        };
+    };
+    let is_stated = manifest.is_some();
+    let manifest = manifest.unwrap_or_else(|| lockfile.with_file_name("package.json"));
+    if !is_stated && !manifest.exists() {
+        return Err(Failure::usage(
+            "there is no package.json next to the lockfile. Give its place with --manifest".into(),
+        ));
+    }
+    let read = |path: &Path| {
+        read_report(path, &Limits::DEFAULT).map_err(|e| Failure::about(&path.to_string_lossy(), e))
+    };
+    YarnLock::parse(&read(&lockfile)?, &read(&manifest)?, &Limits::DEFAULT)
+        .map(Some)
+        .map_err(|e| Failure::about("--lockfile", e))
+}
+
 pub fn import(args: &Args) -> Result<Outcome, Failure> {
     let as_json = wants_json(args, "--output")?;
     let wanted = args.required("--format")?;
@@ -61,7 +93,9 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         .find(|(name, _)| *name == wanted)
         .map(|(_, format)| *format)
         .ok_or_else(|| {
-            Failure::usage("--format must be one of: sarif, cyclonedx, bun-audit".into())
+            Failure::usage(
+                "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit".into(),
+            )
         })?;
     let input = args
         .path("--input")?
@@ -77,6 +111,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         skipped: args.parsed("--skipped", "a whole number")?,
         confirm_complete: args.has("--confirm-complete"),
         attestation: None,
+        lockfile: read_lockfile(args)?,
     };
     let name = input.to_string_lossy();
     let bytes = read_report(&input, &Limits::DEFAULT).map_err(|e| Failure::about(&name, e))?;
@@ -136,12 +171,13 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         outcome.notes = notes;
         return Ok(outcome);
     }
+    let is_declared = desk.store.scope(&desk.project.id)?.is_some();
     let mut text = String::new();
     if saved.duplicate {
         text.push_str("This report was imported before. The first import was kept.\n\n");
     }
     for run in &runs {
-        describe_run(&mut text, run, desk.now);
+        describe_run(&mut text, run, desk.now, is_declared);
         text.push('\n');
     }
     let mut outcome = Outcome::text(text);
@@ -201,7 +237,7 @@ fn describe_counts(counts: &Counts) -> String {
     )
 }
 
-fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp) {
+fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp, is_declared: bool) {
     let run = evidence.run();
     let version = run
         .producer
@@ -262,7 +298,25 @@ fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp) {
     } else {
         let _ = writeln!(text, "Findings: {}", describe_counts(&evidence.counts()));
     }
+    if let Some([runtime, development, unknown]) = count_uses(evidence) {
+        let _ = writeln!(
+            text,
+            "Dependency use: runtime {runtime}, development only {development}, unknown {unknown}"
+        );
+    }
+    if !is_declared {
+        let _ = writeln!(text, "Project {}", SCOPE_UNKNOWN.replacen('C', "c", 1));
+    }
     let _ = writeln!(text, "Policy: not evaluated");
+}
+
+fn count_uses(evidence: &Evidence) -> Option<[usize; 3]> {
+    let count = |wanted: DependencyUse| {
+        let findings = evidence.findings().iter();
+        findings.filter(|f| f.dependency_use == wanted).count()
+    };
+    let known = [DependencyUse::Runtime, DependencyUse::Development].map(count);
+    (known != [0, 0]).then(|| [known[0], known[1], count(DependencyUse::Unknown)])
 }
 
 fn describe_place(finding: &Finding) -> String {
@@ -286,6 +340,9 @@ fn describe_finding(text: &mut String, finding: &Finding, disposition: Option<Di
     }
     if finding.suppressed_by_tool {
         notes.push("suppressed in the tool".into());
+    }
+    if finding.dependency_use == DependencyUse::Development {
+        notes.push("development only".into());
     }
     let notes = if notes.is_empty() {
         String::new()
@@ -330,8 +387,9 @@ pub fn report(args: &Args) -> Result<Outcome, Failure> {
         value["components"] = json!(evidence.components().len());
         return Outcome::json(&value);
     }
+    let is_declared = desk.store.scope(&desk.project.id)?.is_some();
     let mut text = String::new();
-    describe_run(&mut text, &evidence, desk.now);
+    describe_run(&mut text, &evidence, desk.now, is_declared);
     if !related.is_empty() {
         let related: Vec<_> = related.iter().map(RunId::as_str).collect();
         let _ = writeln!(
@@ -381,6 +439,7 @@ pub fn findings(args: &Args) -> Result<Outcome, Failure> {
         category: args.choice("--category", CATEGORIES)?,
         severity: args.choice::<Severity>("--severity", SEVERITIES)?,
         disposition: args.choice("--disposition", DISPOSITIONS)?,
+        dependency_use: args.choice("--use", USES)?,
         finding_id: None,
         now: desk.now,
         limit: args.parsed("--limit", "a whole number")?.unwrap_or(ROWS),
@@ -493,6 +552,11 @@ pub fn finding(args: &Args) -> Result<Outcome, Failure> {
         line(
             "Affected versions",
             or_unknown(finding.affected_range.as_ref().map(ToString::to_string)),
+        );
+        line("Dependency use", label(&finding.dependency_use));
+        line(
+            "Brought in by",
+            or_unknown(finding.brought_in_by.as_ref().map(ToString::to_string)),
         );
         line("Fix reported by the source", join(&finding.reported_fixes));
         line("Advisories", join(&finding.advisories));

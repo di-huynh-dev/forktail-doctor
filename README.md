@@ -21,19 +21,56 @@ forktail-doctor --help
 
 `inspect` lists recognized manifest files in one directory and checks for a Git marker. It does not read manifests or establish coverage.
 
+## What it can do today
+
+| Area | Reads reports | Uses a data provider | Finds issues itself |
+|---|---|---|---|
+| Dependencies | Yes | Only refreshes details of advisories it already knows | No |
+| Source security | Yes, SARIF | No | No |
+| Secrets | Yes, SARIF | No | No |
+| Infrastructure | Yes, SARIF | No | No |
+| Containers | Yes, SARIF | No | No |
+
+The [scorecard](bench) measures how faithfully reports are read. Detection is listed there as not measured.
+
 ## Supported reports
 
 | `--format` | Input | Notes |
 |---|---|---|
 | `sarif` | SARIF 2.1.0 JSON | Severity comes from `security-severity` only: 9.0 critical, 7.0 high, 4.0 medium, above 0 low. A plain `error` or `warning` level stays unknown |
 | `cyclonedx` | CycloneDX 1.6 JSON | Keeps components, versions, relationships and listed vulnerabilities. An inventory without vulnerabilities is never treated as a clean check |
-| `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--skipped N` if you know it |
+| `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--lockfile` for the versions and `--skipped N` if you know it |
+| `yarn-audit` | `yarn audit --json` from Yarn 1 | Add `--lockfile`, because Yarn does not say which packages it left out |
 
 These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gosec, Semgrep (source security), Gitleaks, TruffleHog (secrets), OSV-Scanner (dependencies), Checkov, KICS, tfsec (infrastructure), Hadolint (container), Clippy, ESLint (code quality). Any other tool is `unknown` until you pass `--category`.
 
-Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
+If one tool mixes several kinds of issues in a run and has no known category, each result gets its category from the tags `vulnerability`, `secret` or `misconfiguration`. A result with none or several of them stays `unknown`. The run itself also stays `unknown`, so it does not count as a check of any category.
+
+Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. If a result or its rule has a tag with the word `secret` or `secrets`, or the category is secrets, they show only the rule ID. This applies when a report is imported, so titles stored by an earlier version stay until you remove them with `forget` and import again. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
 
 Many tools do not say when they ran or whether they finished. Add `--observed-at`, `--confirm-complete` and `--ruleset` when you know the answer. Without them the evidence stays incomplete.
+
+### Reading yarn.lock
+
+```sh
+yarn audit --json > audit.json
+forktail-doctor import --project . --format yarn-audit --input audit.json --lockfile yarn.lock
+forktail-doctor findings --project . --use runtime
+```
+
+`yarn audit` ends with a nonzero exit code when it finds problems, and it sends your package names to the registry. Doctor only reads its output.
+
+With `--lockfile`, Doctor reads `yarn.lock` and the `package.json` next to it, or the one given with `--manifest`. It works with `yarn-audit` and `bun-audit` reports and adds:
+
+- The installed version, and the direct dependency that brings the package in. There may be more than one, and Doctor shows the nearest
+- Whether a package is used at runtime or for development only. A package that both need counts as runtime. Yarn's own `dev` field is ignored, because it is always false
+- Packages that `yarn audit` cannot check, such as those installed under an alias, and totals that are too small for the lockfile. The evidence then stays partial
+
+Yarn counts a package once for every place it is installed, so its total can hide a package that was left out. Doctor therefore never calls a Yarn report complete by itself. Add `--confirm-complete` if you know that the audit covered everything
+
+"Runtime" means that a package is reached from `dependencies`. It does not prove that your code runs the affected part. Development packages still count in the gate, because they run on developer and build machines. With Yarn workspaces, when a runtime dependency is missing from the lockfile, or when the lockfile has packages that the `package.json` does not explain, the use stays unknown instead of development only. In a workspace project, use the `package.json` at the root. If you pass the one of a single workspace, Doctor cannot always notice.
+
+Lockfiles from Yarn 2 and later are not supported, and a lockfile cannot be added to a signed report.
 
 ## Checking a change
 
@@ -52,6 +89,26 @@ New critical findings block, and so does a finding whose severity rises to criti
 A decision covers what was reviewed: the severity, the number of matches and, for tools without fingerprints, the lines. More or worse findings need a new decision. A changed ruleset makes the baseline incomparable, so set a new baseline or give a stable name with `--ruleset`.
 
 If one tool writes a report for each language or folder, import each one with its own `--scope`. Otherwise the gate reports `REPORTS_DISAGREE` when a later report lacks serious findings of an earlier one for the same revision.
+
+### Saying what must be checked
+
+```sh
+forktail-doctor scope set --project . --unit source-security=web --unit source-security=api \
+  --unit dependencies=web --exclude container=image --reason "No image yet"
+forktail-doctor scope show --project .
+```
+
+Each part is a category and a scope name. Import reports with exactly the same name in `--scope`. A name that Doctor cannot keep exactly is refused: longer than 8192 bytes, or with tabs, line breaks, control characters, or a web address that holds a password or query. This includes the part name that Doctor adds when a SARIF report has several runs. If an earlier version stored a name that it may have changed, that part stays indeterminate until you run `scope set` and import the report again. The gate then counts every declared part, for example `Coverage: Incomplete. source security 1 of 2 checked`, and a missing or unfinished part makes the decision inconclusive. A blocking finding still blocks, and the missing parts are listed with it.
+
+Without a declaration, Doctor shows `Coverage: Unknown`. The decision and exit code then follow the policy alone, so a pass covers only the reports listed and not the whole project.
+
+`Coverage: Complete` needs a finished, current check of every declared part, and at least one declared part for each category the policy requires. With `--enforce` the checks must also be verified.
+
+If the declared scope has no part to check for a category that the policy requires, the decision is inconclusive with `REQUIRED_CATEGORY_NOT_DECLARED`, even when a report of that category exists. This also applies when you use another policy, such as `quality`, on a project that declared only security parts.
+
+An excluded part needs a reason, stays visible, and never replaces a category that the policy requires. Earlier declarations are kept, and a passport uses the one its evaluation was made with. If there was none, the current one can add gaps, but the coverage stays unknown. The gate shows only the parts its policy looks at, and marks the others as not evaluated.
+
+Every violation, gap and note comes with a next step, in text and as `next_action` in JSON.
 
 ### Policies
 
@@ -96,7 +153,7 @@ A statement about a deployment names a commit in `revision`, or an `artifact` th
  "revision": "<commit>", "status": "succeeded", "occurred_at": "2026-01-02T03:04:05Z"}
 ```
 
-`--enforce` needs verified reports and `--revision-from-ci`, which reads the commit from GitHub Actions or GitLab CI. In a GitHub pull request job that commit is the merge commit, so scan the same one. Run the job from a protected workflow, because anyone who can edit it can change the options.
+With `--enforce`, reports that are not verified are not listed under "Covers", but their findings still block. `--enforce` needs verified reports and `--revision-from-ci`, which reads the commit from GitHub Actions or GitLab CI. In a GitHub pull request job that commit is the merge commit, so scan the same one. Run the job from a protected workflow, because anyone who can edit it can change the options.
 
 ### Release passports
 
@@ -147,7 +204,7 @@ cargo test --workspace --locked
 cargo build --release --locked
 ```
 
-Direct dependencies: serde, serde_json, sha2, base64 and ureq (MIT OR Apache-2.0), aws-lc-rs (ISC AND (Apache-2.0 OR ISC)), rusqlite (MIT) with bundled SQLite (public domain), and jiff (Unlicense OR MIT). CI runs on Linux, macOS and Windows.
+Direct dependencies: serde, serde_json, sha2, base64 and ureq (MIT OR Apache-2.0), aws-lc-rs (ISC AND (Apache-2.0 OR ISC)), rusqlite (MIT) with bundled SQLite (public domain), jiff (Unlicense OR MIT), and semver (MIT OR Apache-2.0). CI runs on Linux, macOS and Windows.
 
 ## License
 

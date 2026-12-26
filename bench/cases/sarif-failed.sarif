@@ -1,0 +1,28 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep",
+          "version": "1.0.0",
+          "rules": [
+            {
+              "id": "shared-rule",
+              "properties": {
+                "security-severity": "9.8"
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "endTimeUtc": "2026-06-01T00:00:00Z"
+        }
+      ],
+      "results": []
+    }
+  ]
+}

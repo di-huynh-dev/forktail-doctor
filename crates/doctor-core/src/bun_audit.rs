@@ -10,6 +10,7 @@ use crate::{
     model::{Category, Completeness, Finding, FindingKey, KeyStrength, Producer, RunStatus},
     remote::HttpUrl,
     text::SafeText,
+    yarn_lock::{LOOKUP_COST, Package, YarnLock, is_in_range},
 };
 
 const PRODUCER: &str = "bun audit";
@@ -31,11 +32,36 @@ pub(crate) fn parse(
     let mut ids = FindingIds::default();
     let mut budget = TextBudget::new(limits);
     let mut findings = Vec::with_capacity(total);
+    let mut unmatched = 0;
     for (package, advisories) in packages {
         for advisory in advisories.as_array().ok_or(SHAPE)? {
-            budget.spend(package.len())?;
-            findings.push(parse_advisory(package, advisory, &mut ids)?);
+            let affected = match &context.options.lockfile {
+                Some(lock) => affected(lock, package, advisory, &mut budget)?,
+                None => Vec::new(),
+            };
+            if affected.is_empty() {
+                unmatched += 1;
+                budget.spend(package.len())?;
+                findings.push(parse_advisory(PRODUCER, package, advisory, &mut ids)?);
+            }
+            for installed in affected {
+                limits.check_results(findings.len() + 1)?;
+                let title = advisory["title"].as_str().map_or(0, str::len);
+                budget.spend(package.len() + title)?;
+                let mut finding = parse_advisory(PRODUCER, package, advisory, &mut ids)?;
+                finding.set_package(installed);
+                findings.push(finding);
+            }
         }
+    }
+    let mut reasons = vec![match &context.options.lockfile {
+        Some(_) => "Bun does not include fixed versions or skipped packages in this format".into(),
+        None => "Bun does not include installed versions, fixed versions or skipped packages in this format".to_string(),
+    }];
+    if context.options.lockfile.is_some() && unmatched > 0 {
+        reasons.push(format!(
+            "The installed version is unknown for {unmatched} advisories, because no version in the lockfile clearly matches"
+        ));
     }
     Ok(vec![ParsedRun {
         producer: Producer {
@@ -51,16 +77,45 @@ pub(crate) fn parse(
         checked: None,
         skipped: None,
         completeness: Completeness::Unknown,
-        reasons: vec![
-            "Bun does not include installed versions, fixed versions or skipped packages in this format".into(),
-        ],
+        reasons,
         findings,
         components: Vec::new(),
         warnings: vec![Warning::SkipCountUnknown],
     }])
 }
 
-fn parse_advisory(package: &str, advisory: &Value, ids: &mut FindingIds) -> Result<Finding> {
+fn affected<'a>(
+    lock: &'a YarnLock,
+    package: &str,
+    advisory: &Value,
+    budget: &mut TextBudget,
+) -> Result<Vec<&'a Package>> {
+    let installed = lock.installed(package);
+    budget.spend(installed.len() * LOOKUP_COST)?;
+    if installed.is_empty() {
+        return Err(Error::Conflict(
+            "the report names a package that is not in the lockfile. Use the yarn.lock of the same revision",
+        ));
+    }
+    let range = advisory["vulnerable_versions"].as_str();
+    let matches = |package: &Package| range.and_then(|r| is_in_range(r, &package.version));
+    if let [only] = installed[..]
+        && matches(only).is_none()
+    {
+        return Ok(installed);
+    }
+    Ok(installed
+        .into_iter()
+        .filter(|package| matches(package) == Some(true))
+        .collect())
+}
+
+pub(crate) fn parse_advisory(
+    producer: &str,
+    package: &str,
+    advisory: &Value,
+    ids: &mut FindingIds,
+) -> Result<Finding> {
     let number = advisory["id"].as_u64().ok_or(SHAPE)?;
     let title = advisory["title"].as_str().ok_or(SHAPE)?;
     let severity = advisory["severity"].as_str();
@@ -74,7 +129,7 @@ fn parse_advisory(package: &str, advisory: &Value, ids: &mut FindingIds) -> Resu
     let rule = ghsa.as_deref().unwrap_or(&registry_id);
     let component = format!("pkg:npm/{}", package.replacen('@', "%40", 1));
     let key = FindingKey {
-        value: digest_text([PRODUCER, rule, &component]),
+        value: digest_text([producer, rule, &component]),
         strength: KeyStrength::Strong,
     };
     let mut finding = Finding::new(
@@ -88,10 +143,23 @@ fn parse_advisory(package: &str, advisory: &Value, ids: &mut FindingIds) -> Resu
     finding.original_severity = severity.map(SafeText::new);
     finding.component = Some(SafeText::new(&component));
     finding.affected_range = advisory["vulnerable_versions"].as_str().map(SafeText::new);
+    let cves = advisory["cves"].as_array().into_iter().flatten();
+    let cves = cves
+        .filter_map(Value::as_str)
+        .filter(|id| id.starts_with("CVE-"))
+        .take(20);
     finding.advisories = ghsa
         .iter()
         .chain(std::iter::once(&registry_id))
-        .map(|id| SafeText::new(id))
+        .map(String::as_str)
+        .chain(cves)
+        .map(SafeText::new)
+        .collect();
+    finding.reported_fixes = advisory["patched_versions"]
+        .as_str()
+        .filter(|fix| !matches!(*fix, "" | "<0.0.0"))
+        .map(SafeText::new)
+        .into_iter()
         .collect();
     finding.reference = url;
     Ok(finding)
@@ -153,6 +221,44 @@ mod tests {
         assert!(skipped.warnings().contains(&Warning::SkippedInput));
         assert_eq!(import(Some(0), true).run().status, RunStatus::Complete);
         assert_eq!(import(Some(0), false).run().status, RunStatus::Partial);
+    }
+
+    #[test]
+    fn a_lockfile_names_only_the_affected_versions() {
+        let lock = "\"@acme/left@^1.0.0\":\n  version \"1.0.0\"\n\n\"@acme/left@^2.0.0\":\n  version \"2.0.0\"\n";
+        let versions = |range: &str| -> Vec<Option<String>> {
+            let mut report = report();
+            report["@acme/left"][0]["vulnerable_versions"] = range.into();
+            let options = ImportOptions {
+                lockfile: Some(crate::yarn_lock::lock_text(lock, "{}").unwrap()),
+                ..Default::default()
+            };
+            let runs = import_text(&report.to_string(), ReportFormat::BunAudit, options);
+            let version = |finding: &Finding| finding.installed_version.clone();
+            let versions = runs.unwrap()[0].findings().iter().map(version).collect();
+            Vec::into_iter(versions)
+                .map(|version: Option<SafeText>| version.map(|v| v.to_string()))
+                .collect()
+        };
+        assert_eq!(versions("<1.0.1"), [Some("1.0.0".into())]);
+        assert_eq!(versions("<3.0.0").len(), 2);
+        assert_eq!(versions("^1.0.0"), [None]);
+        assert_eq!(versions(">=5.0.0"), [None]);
+    }
+
+    #[test]
+    fn repeated_lookups_of_a_huge_lockfile_are_limited() {
+        let lock: String = (0..5000)
+            .map(|n| format!("left@{n}:\n  version \"{n}.0.0\"\n\n"))
+            .collect();
+        let advisory = json!({"id": 1, "title": "x", "vulnerable_versions": ">9999.0.0"});
+        let report = json!({"left": vec![advisory; 1000]}).to_string();
+        let options = ImportOptions {
+            lockfile: Some(crate::yarn_lock::lock_text(&lock, "{}").unwrap()),
+            ..Default::default()
+        };
+        let outcome = import_text(&report, ReportFormat::BunAudit, options);
+        assert!(matches!(outcome.err(), Some(Error::ExpandsTooFar { .. })));
     }
 
     #[test]

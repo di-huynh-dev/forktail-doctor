@@ -1,0 +1,186 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "acme-all",
+          "version": "1.0.0",
+          "rules": [
+            {
+              "id": "package",
+              "name": "Synthetic package",
+              "properties": {
+                "tags": [
+                  "vulnerability",
+                  "security"
+                ],
+                "security-severity": "9.8"
+              }
+            },
+            {
+              "id": "token",
+              "name": "Synthetic token",
+              "properties": {
+                "tags": [
+                  "secret"
+                ],
+                "security-severity": "8.0"
+              }
+            },
+            {
+              "id": "open-port",
+              "name": "Synthetic open-port",
+              "properties": {
+                "tags": [
+                  "misconfiguration"
+                ],
+                "security-severity": "5.0"
+              }
+            },
+            {
+              "id": "untagged",
+              "name": "Synthetic untagged",
+              "properties": {
+                "tags": [
+                  "security"
+                ],
+                "security-severity": "5.0"
+              }
+            },
+            {
+              "id": "two-kinds",
+              "name": "Synthetic two-kinds",
+              "properties": {
+                "tags": [
+                  "secret",
+                  "misconfiguration"
+                ],
+                "security-severity": "5.0"
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "endTimeUtc": "2026-06-01T00:00:00Z"
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "package",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "yarn.lock"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "package",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "api/yarn.lock"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "properties": {
+            "security-severity": "5.0"
+          }
+        },
+        {
+          "ruleId": "token",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "config.ts"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "open-port",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "main.tf"
+                },
+                "region": {
+                  "startLine": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "untagged",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "a.ts"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "two-kinds",
+          "message": {
+            "text": "synthetic"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "b.ts"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

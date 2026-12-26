@@ -1,0 +1,57 @@
+{
+  "disagrees_with": [],
+  "duplicate": false,
+  "project_id": "<any>",
+  "runs": [
+    {
+      "attested_by": null,
+      "counts": {
+        "critical": 0,
+        "high": 1,
+        "info": 0,
+        "low": 0,
+        "medium": 0,
+        "unknown": 0
+      },
+      "coverage": {
+        "checked": null,
+        "reasons": [
+          {
+            "text": "The tool reported problems reading 1 files",
+            "truncated": false
+          }
+        ],
+        "skipped": 1
+      },
+      "freshness": "stale",
+      "imported_at": "<any>",
+      "observed_at": "2026-01-02T03:04:05Z",
+      "policy": "not_evaluated",
+      "project_id": "<any>",
+      "revision": null,
+      "revision_confidence": null,
+      "run_id": "<any>",
+      "schema_version": 1,
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "status": "partial",
+      "tool": {
+        "name": {
+          "text": "acme-scan",
+          "truncated": false
+        },
+        "version": {
+          "text": "1.0.0",
+          "truncated": false
+        }
+      },
+      "warnings": [
+        "SKIPPED_INPUT",
+        "REVISION_UNKNOWN"
+      ]
+    }
+  ],
+  "schema_version": 1
+}

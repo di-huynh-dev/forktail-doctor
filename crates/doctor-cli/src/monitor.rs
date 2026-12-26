@@ -7,6 +7,7 @@ use doctor_core::{
     advisory::ENDPOINT,
     import::ReportFormat,
     model::{Category, Finding, JobState, SourceId},
+    release::SCOPE_UNKNOWN,
     schedule::{Repeat, Schedule},
     schema::SCHEMA_VERSION,
     store::{Source, SourceKind},
@@ -97,7 +98,7 @@ pub fn add_folder(args: &Args) -> Result<Outcome, Failure> {
     let format = args.required("--format")?;
     if !ReportFormat::NAMES.iter().any(|(name, _)| *name == format) {
         return Err(Failure::usage(
-            "--format must be one of: sarif, cyclonedx, bun-audit".into(),
+            "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit".into(),
         ));
     }
     let source = SourceKind::Folder {
@@ -400,6 +401,13 @@ pub fn status(args: &Args) -> Result<Outcome, Failure> {
             at(project.last_success_at, "never"),
             at(project.next_refresh_at, "not scheduled")
         );
+        let _ = match project.expected_units {
+            Some(count) => writeln!(
+                text,
+                "  Coverage: {count} parts declared. Run gate to see which are checked"
+            ),
+            None => writeln!(text, "  {SCOPE_UNKNOWN}"),
+        };
     }
     let _ = writeln!(text, "\n{BOUNDARY}");
     Ok(Outcome::text(text))

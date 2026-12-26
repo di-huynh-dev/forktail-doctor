@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    assessment::{ScopeCoverage, UnitState},
     model::{
         DeploymentEvidence, DeploymentStatus, DeploymentTarget, Disposition, EvaluationId,
         FindingId, FixStage, FixStep, ProjectId, Provenance, Severity, TrustedKeyId,
@@ -307,6 +308,14 @@ pub(crate) fn hide_details(report: &mut GateReport) {
         check.tool = hidden_text(&check.tool);
         check.scope = hidden_text(&check.scope);
     }
+    for unit in report
+        .assessment
+        .iter_mut()
+        .flat_map(|found| &mut found.units)
+    {
+        unit.scope = hidden_text(&unit.scope);
+        unit.note = unit.note.as_ref().map(hidden_text);
+    }
 }
 
 fn escape(text: &str) -> String {
@@ -366,6 +375,7 @@ pub fn to_markdown(passport: &Passport) -> String {
             let _ = writeln!(text, "- Based on evaluation: {}", evaluation.as_str());
         }
         let _ = writeln!(text, "- Evaluated: {}", decision.evaluated_at);
+        let _ = writeln!(text, "- {}", escape(&describe_scope(decision)));
         let _ = writeln!(text, "- Covers: {}", escape(&describe_coverage(decision)));
         let _ = writeln!(text, "- Does not cover: {}", describe_missing(decision));
         let verified = if project.deployment_verified {
@@ -409,6 +419,13 @@ pub fn to_markdown(passport: &Passport) -> String {
             decision.gaps.iter().map(reason),
         );
         section(&mut text, "Notes", decision.notes.iter().map(reason));
+        section(
+            &mut text,
+            "Parts without a complete and current check",
+            describe_open_units(decision)
+                .iter()
+                .map(|unit| escape(unit)),
+        );
         section(
             &mut text,
             "Coverage notes",
@@ -501,6 +518,77 @@ pub fn describe_coverage(decision: &GateReport) -> String {
     } else {
         covered.join(", ")
     }
+}
+
+pub const SCOPE_UNKNOWN: &str =
+    "Coverage: Unknown. The expected scope is not declared, so this covers only the reports listed";
+
+pub fn describe_scope(decision: &GateReport) -> String {
+    let Some(found) = decision
+        .assessment
+        .as_ref()
+        .filter(|found| found.scope.is_some())
+    else {
+        return SCOPE_UNKNOWN.into();
+    };
+    if found.declared_later {
+        return "Coverage: Unknown. The expected scope was declared after this evaluation".into();
+    }
+    let totals: Vec<_> = found
+        .totals
+        .iter()
+        .map(|(category, total)| {
+            if total.expected == 0 {
+                return format!("{} {} excluded", name(category), total.excluded);
+            }
+            let mut line = format!(
+                "{} {} of {} checked",
+                name(category),
+                total.completed,
+                total.expected
+            );
+            let doubtful = total.completed.saturating_sub(total.usable);
+            for (count, what) in [
+                (doubtful, "old or not verified"),
+                (total.excluded, "excluded"),
+            ] {
+                if count > 0 {
+                    let _ = write!(line, " ({count} {what})");
+                }
+            }
+            line
+        })
+        .collect();
+    match found.coverage {
+        ScopeCoverage::Unknown => {
+            "Coverage: Unknown. The declared scope has no part to check under this policy".into()
+        }
+        ScopeCoverage::Complete => format!("Coverage: Complete. {}", totals.join(", ")),
+        ScopeCoverage::Incomplete => format!("Coverage: Incomplete. {}", totals.join(", ")),
+    }
+}
+
+pub fn describe_open_units(decision: &GateReport) -> Vec<String> {
+    let units = decision.assessment.iter().flat_map(|found| &found.units);
+    units
+        .filter(|unit| !unit.reasons.is_empty() || unit.state != UnitState::Completed)
+        .map(|unit| {
+            let mut line = format!(
+                "{}, {}, {}",
+                name(&unit.category),
+                unit.scope,
+                name(&unit.state)
+            );
+            let reasons: Vec<_> = unit.reasons.iter().map(name).collect();
+            if !reasons.is_empty() {
+                let _ = write!(line, " ({})", reasons.join(", "));
+            }
+            if let Some(note) = &unit.note {
+                let _ = write!(line, ": {note}");
+            }
+            line
+        })
+        .collect()
 }
 
 pub fn describe_missing(decision: &GateReport) -> String {

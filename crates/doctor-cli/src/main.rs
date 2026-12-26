@@ -6,6 +6,7 @@ mod net;
 mod output;
 mod release;
 mod review;
+mod scope;
 mod trust;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -24,14 +25,16 @@ The other commands review reports made by other tools. Nothing is sent over the 
 unless you allow it with monitor add-advisories.
 
 Reports
-  import     --format sarif|cyclonedx|bun-audit --input FILE [--scope NAME] [--category NAME]
+  import     --format sarif|cyclonedx|bun-audit|yarn-audit --input FILE [--scope NAME]
+             [--category NAME] [--lockfile yarn.lock [--manifest package.json]]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
              [--skipped N] [--confirm-complete] [--output text|json]
              A signed statement replaces the options that describe the report:
              --statement FILE --signature FILE
   report     [--latest | --run ID]
   findings   [--run ID | --all-runs] [--all-projects] [--revision SHA] [--tool NAME]
-             [--category NAME] [--severity NAME] [--disposition NAME] [--limit N] [--offset N]
+             [--category NAME] [--severity NAME] [--disposition NAME]
+             [--use runtime|development|unknown] [--limit N] [--offset N]
   finding    --id ID [--run ID]
   impact     dependency issues across every imported project
   export     [--latest | --run ID], always JSON
@@ -39,6 +42,9 @@ Reports
   providers  data sources, licenses and attribution
 
 Review
+  scope set  --unit CATEGORY=SCOPE... [--exclude CATEGORY=SCOPE... --reason TEXT]
+             the parts of the project that must be checked
+  scope show
   decide     --finding ID --disposition NAME [--reason TEXT] [--expires TIME] [--actor NAME]
   snapshot   [--run ID]..., or the latest run of each tool and scope
   baseline   [--snapshot ID]
@@ -70,7 +76,7 @@ Trust
 Monitoring
   status                  every project, with stale and incomplete reports
   digest                  [--days N], changes over the last 7 days by default
-  monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit [--scope NAME]
+  monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit|yarn-audit [--scope NAME]
                           [--category NAME] [--ruleset NAME] [--output text|json]
   monitor add-advisories  shows what would be sent, add --yes to allow it
   monitor schedule        --source ID --every manual|day|week|6h [--time 09:00]
@@ -116,6 +122,8 @@ const COMMANDS: &[Entry] = &[
             "--output",
             "--statement",
             "--signature",
+            "--lockfile",
+            "--manifest",
         ],
         switches: &["--confirm-complete"],
     },
@@ -142,6 +150,7 @@ const COMMANDS: &[Entry] = &[
             "--category",
             "--severity",
             "--disposition",
+            "--use",
             "--limit",
             "--offset",
             "--format",
@@ -293,6 +302,18 @@ const COMMANDS: &[Entry] = &[
         switches: &["--show-links"],
     },
     Entry {
+        name: "scope set",
+        run: scope::set,
+        options: &["--project", "--unit", "--exclude", "--reason", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "scope show",
+        run: scope::show,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
         name: "trust add",
         run: trust::add,
         options: &[
@@ -439,7 +460,7 @@ fn main() -> ExitCode {
     let command = args.next();
     let name = command.as_deref().and_then(|s| s.to_str());
     let full_name = match name {
-        Some(group @ ("monitor" | "trust")) => args
+        Some(group @ ("monitor" | "scope" | "trust")) => args
             .next()
             .map(|action| format!("{group} {}", action.to_string_lossy())),
         _ => name.map(str::to_string),

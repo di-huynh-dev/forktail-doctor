@@ -5,15 +5,17 @@ use jiff::Timestamp;
 use crate::{
     Error, Result, bun_audit, cyclonedx,
     evidence::{Evidence, EvidenceDraft, Warning},
-    identity::{digest, digest_text},
+    identity::{digest, digest_text, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
     model::{
-        Category, Completeness, Component, Coverage, Finding, Producer, ProjectId, Revision,
-        RevisionConfidence, Run, RunId, RunStatus,
+        Category, Completeness, Component, Coverage, Finding, Origin, Producer, ProjectId,
+        Revision, RevisionConfidence, Run, RunId, RunStatus, scope_name,
     },
     sarif,
     text::SafeText,
     trust::Attestation,
+    yarn_audit,
+    yarn_lock::YarnLock,
 };
 
 pub const DEFAULT_SCOPE: &str = "project";
@@ -24,6 +26,7 @@ pub enum ReportFormat {
     Sarif,
     CycloneDx,
     BunAudit,
+    YarnAudit,
 }
 
 impl ReportFormat {
@@ -31,6 +34,7 @@ impl ReportFormat {
         ("sarif", ReportFormat::Sarif),
         ("cyclonedx", ReportFormat::CycloneDx),
         ("bun-audit", ReportFormat::BunAudit),
+        ("yarn-audit", ReportFormat::YarnAudit),
     ];
 
     pub fn name(self) -> &'static str {
@@ -52,6 +56,7 @@ pub struct ImportOptions {
     pub skipped: Option<u64>,
     pub confirm_complete: bool,
     pub attestation: Option<Attestation>,
+    pub lockfile: Option<YarnLock>,
 }
 
 pub struct ImportContext<'a> {
@@ -93,23 +98,42 @@ pub fn import_report(
     context: &ImportContext<'_>,
     limits: &Limits,
 ) -> Result<ImportBatch> {
-    let json = parse_json(bytes.as_slice(), limits)?;
+    if context.options.lockfile.is_some() {
+        if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
+            return Err(Error::InvalidRecord(
+                "--lockfile works only with bun-audit and yarn-audit reports",
+            ));
+        }
+        if context.options.attestation.is_some() {
+            return Err(Error::Conflict(
+                "a lockfile cannot be added to a signed report, because the signature does not cover it",
+            ));
+        }
+    }
+    let json = || parse_json(bytes.as_slice(), limits);
     let parsed = match format {
-        ReportFormat::Sarif => sarif::parse(&json, context, limits)?,
-        ReportFormat::CycloneDx => cyclonedx::parse(&json, context, limits)?,
-        ReportFormat::BunAudit => bun_audit::parse(&json, context, limits)?,
+        ReportFormat::Sarif => sarif::parse(&json()?, context, limits)?,
+        ReportFormat::CycloneDx => cyclonedx::parse(&json()?, context, limits)?,
+        ReportFormat::BunAudit => bun_audit::parse(&json()?, context, limits)?,
+        ReportFormat::YarnAudit => yarn_audit::parse(bytes, context, limits)?,
     };
-    let key = import_key(bytes, format, context);
+    let input_sha256 = sha256_hex(bytes.as_slice());
     let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
-    let runs = parsed
-        .into_iter()
-        .enumerate()
-        .map(|(index, run)| {
+    let scopes = parsed
+        .iter()
+        .map(|run| {
             let slot = (run.producer.name.to_string(), run.part.clone());
             let count = slots.entry(slot).or_default();
             *count += 1;
-            build(run, index, *count, &key, context)
+            run_scope(run, *count, context)
         })
+        .collect::<Result<Vec<_>>>()?;
+    let key = import_key(bytes, format, context, &scopes);
+    let runs = parsed
+        .into_iter()
+        .zip(scopes)
+        .enumerate()
+        .map(|(index, (run, scope))| build(run, scope, index, &key, &input_sha256, context))
         .collect::<Result<_>>()?;
     Ok(ImportBatch {
         key,
@@ -120,7 +144,24 @@ pub fn import_report(
     })
 }
 
-fn import_key(bytes: &ReportBytes, format: ReportFormat, context: &ImportContext<'_>) -> String {
+fn run_scope(run: &ParsedRun, repeat: usize, context: &ImportContext<'_>) -> Result<SafeText> {
+    let stated = context.options.scope.as_deref();
+    let mut scope = stated.unwrap_or(DEFAULT_SCOPE).to_string();
+    if let Some(part) = &run.part {
+        scope = format!("{scope} ({part})");
+    }
+    if repeat > 1 {
+        scope = format!("{scope} #{repeat}");
+    }
+    scope_name(&scope)
+}
+
+fn import_key(
+    bytes: &ReportBytes,
+    format: ReportFormat,
+    context: &ImportContext<'_>,
+    scopes: &[SafeText],
+) -> String {
     let content = digest([bytes.as_slice()]);
     let options = &context.options;
     let settings = format!(
@@ -140,35 +181,38 @@ fn import_key(bytes: &ReportBytes, format: ReportFormat, context: &ImportContext
         .attestation
         .as_ref()
         .map(|attestation| attestation.statement_sha256.as_str());
+    let lockfile = options
+        .lockfile
+        .as_ref()
+        .map(|lock| format!("lockfile {}", lock.digest()));
+    let exact = scopes
+        .iter()
+        .any(SafeText::may_have_changed)
+        .then_some("exact scope");
     let parts = [
         context.project_id.as_str(),
         format.name(),
         &content,
         &settings,
     ];
-    digest_text(parts.into_iter().chain(statement))
+    digest_text(
+        parts
+            .into_iter()
+            .chain(statement)
+            .chain(lockfile.as_deref())
+            .chain(exact),
+    )
 }
 
 fn build(
     parsed: ParsedRun,
+    scope: SafeText,
     index: usize,
-    repeat: usize,
     key: &str,
+    input_sha256: &str,
     context: &ImportContext<'_>,
 ) -> Result<Evidence> {
     let options = &context.options;
-    let mut scope = options
-        .scope
-        .as_deref()
-        .unwrap_or(DEFAULT_SCOPE)
-        .to_string();
-    if let Some(part) = &parsed.part {
-        scope = format!("{scope} ({part})");
-    }
-    if repeat > 1 {
-        scope = format!("{scope} #{repeat}");
-    }
-    let scope = SafeText::new(&scope);
     let mut producer = parsed.producer;
     if producer.version.is_none() {
         producer.version = options.producer_version.as_deref().map(SafeText::new);
@@ -214,6 +258,10 @@ fn build(
             imported_at: context.imported_at,
             status: parsed.status,
             attestation: options.attestation.clone(),
+            origin: Origin::Imported,
+            input_sha256: Some(input_sha256.to_string()),
+            data: None,
+            scope_is_exact: true,
         },
         coverage: vec![Coverage {
             category: parsed.category,
@@ -258,4 +306,24 @@ pub(crate) fn import_text(
     };
     let bytes = crate::input::read_report(&path, &Limits::DEFAULT)?;
     import_report(&bytes, format, &context, &Limits::DEFAULT).map(|batch| batch.runs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_names_that_an_older_version_may_have_changed_get_a_new_run() {
+        let text = r#"{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Semgrep"}}, "results": []}]}"#;
+        let id = |scope: &str| {
+            let options = ImportOptions {
+                scope: Some(scope.into()),
+                ..Default::default()
+            };
+            let runs = import_text(text, ReportFormat::Sarif, options).unwrap();
+            runs[0].run().id.as_str().to_string()
+        };
+        assert_eq!(id("web"), "run-140a1564109bff49");
+        assert_ne!(id("a b"), "run-b831f88e5362e9b6");
+    }
 }

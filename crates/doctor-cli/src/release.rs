@@ -271,6 +271,7 @@ pub fn passport(args: &Args) -> Result<Outcome, Failure> {
                     snapshot: snapshot.id().clone(),
                     policy: policy.clone(),
                     evaluation: None,
+                    scope: None,
                 });
             }
             if items.is_empty() {

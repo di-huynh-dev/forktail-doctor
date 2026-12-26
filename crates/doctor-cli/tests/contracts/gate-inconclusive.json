@@ -1,0 +1,52 @@
+{
+  "baseline": null,
+  "checks": [],
+  "evaluated_at": "<any>",
+  "evaluation": "<any>",
+  "evidence": [
+    "<any>"
+  ],
+  "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expected_revision_source": "user_stated",
+  "gaps": [
+    {
+      "code": "NO_EVIDENCE",
+      "detail": null,
+      "finding_id": null,
+      "rule_id": null,
+      "run_id": null
+    },
+    {
+      "code": "REQUIRED_CATEGORY_MISSING",
+      "detail": "source_security",
+      "finding_id": null,
+      "rule_id": null,
+      "run_id": null
+    }
+  ],
+  "not_covered": [
+    "source_security",
+    "secrets",
+    "dependencies",
+    "container",
+    "infrastructure"
+  ],
+  "notes": [],
+  "policy": {
+    "enforced": false,
+    "exceptions": [
+      "accepted_risk",
+      "false_positive"
+    ],
+    "max_age_hours": 24,
+    "name": "security",
+    "required_categories": [
+      "source_security"
+    ],
+    "version": 1
+  },
+  "schema_version": 1,
+  "snapshot": "<any>",
+  "verdict": "inconclusive",
+  "violations": []
+}

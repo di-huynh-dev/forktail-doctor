@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "scope": {
+    "created_at": "<any>",
+    "id": "<any>",
+    "units": [
+      {
+        "category": "source_security",
+        "excluded": null,
+        "scope": {
+          "text": "project",
+          "truncated": false
+        }
+      },
+      {
+        "category": "source_security",
+        "excluded": null,
+        "scope": {
+          "text": "api",
+          "truncated": false
+        }
+      },
+      {
+        "category": "container",
+        "excluded": {
+          "text": "Unused",
+          "truncated": false
+        },
+        "scope": {
+          "text": "image",
+          "truncated": false
+        }
+      }
+    ]
+  }
+}

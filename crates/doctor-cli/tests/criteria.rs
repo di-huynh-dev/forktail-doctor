@@ -623,3 +623,62 @@ fn json_mode_reports_errors_as_json() {
     fs::write(desk.path("data/doctor.db"), "broken ".repeat(1000)).unwrap();
     assert_eq!(error(&report(missing), 1), "STORAGE_FAILED");
 }
+
+#[test]
+fn enforced_checks_count_only_verified_evidence() {
+    let desk = Desk::new();
+    let report = sarif("Semgrep", &[]);
+    let web = "source-security=project";
+    desk.ok("web", &["scope", "set", "--unit", web]);
+    desk.import("web", &report, &["--revision", &commit("a")]);
+    let usable = |report: &Value| {
+        let missing = report["not_covered"].as_array().unwrap();
+        let total = &report["assessment"]["totals"]["source_security"];
+        (
+            report["checks"][0]["usable"].as_bool().unwrap(),
+            !missing.contains(&json!("source_security")),
+            total["usable"] == total["expected"],
+            report["assessment"]["coverage"] == "complete",
+        )
+    };
+    let text_of = |extra: &[&str]| {
+        let snapshot = desk.snapshot("web");
+        let revision = commit("a");
+        let words = ["gate", "--snapshot", &snapshot, "--revision", &revision];
+        text(&desk.run("web", &[&words[..], extra].concat()).stdout)
+    };
+    let line = |shown: &str, start: &str| {
+        let found = shown.lines().find(|line| line.starts_with(start));
+        found.unwrap_or_else(|| panic!("{shown}")).to_string()
+    };
+
+    let (code, local) = desk.gate(&commit("a"), &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(usable(&local), (true, true, true, true));
+    assert!(line(&text_of(&[]), "Covers").contains("Semgrep"));
+
+    let (code, unsigned) = desk.enforce(&commit("a"));
+    assert_eq!(code, Some(4));
+    assert_eq!(usable(&unsigned), (false, false, false, false));
+    let shown = text_of(&["--enforce"]);
+    assert!(line(&shown, "Covers").contains("nothing"), "{shown}");
+    assert!(
+        line(&shown, "Does not cover").contains("source security"),
+        "{shown}"
+    );
+
+    desk.trust("web");
+    let mut statement = desk.report_statement(&report, &commit("a"));
+    statement["reports"][0]["ruleset"] = "r1".into();
+    let output = desk.import_signed("web", &report, &statement);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let (code, signed) = desk.enforce(&commit("a"));
+    assert_eq!(code, Some(0));
+    assert_eq!(usable(&signed), (true, true, true, true));
+
+    let critical = sarif("Semgrep", &[("A", "9.8")]);
+    desk.import("web", &critical, &["--revision", &commit("a")]);
+    let (code, blocked) = desk.enforce(&commit("a"));
+    assert_eq!(code, Some(3));
+    assert!(!usable(&blocked).0);
+}

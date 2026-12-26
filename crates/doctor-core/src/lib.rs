@@ -2,6 +2,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
 
 pub mod advisory;
+pub mod assessment;
 mod bun_audit;
 mod cyclonedx;
 pub mod error;
@@ -24,6 +25,8 @@ pub mod schema;
 pub mod store;
 pub mod text;
 pub mod trust;
+mod yarn_audit;
+pub mod yarn_lock;
 
 pub use error::{Error, Result};
 

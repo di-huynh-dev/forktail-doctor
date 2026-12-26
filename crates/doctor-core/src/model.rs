@@ -9,6 +9,7 @@ use crate::{
     remote::{HttpUrl, RemoteUrl},
     text::SafeText,
     trust::Attestation,
+    yarn_lock::Package,
 };
 
 const MAX_ID_BYTES: usize = 128;
@@ -53,6 +54,7 @@ string_ids!(
     SourceId,
     TrustedKeyId,
     EvaluationId,
+    ScopeId,
 );
 
 fn is_valid_id(raw: &str) -> bool {
@@ -85,6 +87,30 @@ record_enums! {
     KeyStrength { Strong, Weak }
     Relationship { Root, Direct, Transitive, Unknown }
     DeploymentStatus { Pending, Succeeded, Failed, RolledBack }
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DependencyUse {
+    Runtime,
+    Development,
+    #[default]
+    Unknown,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Origin {
+    #[default]
+    Imported,
+    Provider,
+    Doctor,
 }
 
 impl Category {
@@ -150,6 +176,14 @@ pub struct Producer {
     pub version: Option<SafeText>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdvisoryData {
+    pub source: SafeText,
+    pub revision: Option<SafeText>,
+    pub published_at: Option<Timestamp>,
+    pub acquired_at: Option<Timestamp>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Project {
     pub id: ProjectId,
@@ -173,6 +207,20 @@ pub struct Run {
     pub status: RunStatus,
     #[serde(default)]
     pub attestation: Option<Attestation>,
+    #[serde(default)]
+    pub origin: Origin,
+    #[serde(default)]
+    pub input_sha256: Option<String>,
+    #[serde(default)]
+    pub data: Option<AdvisoryData>,
+    #[serde(default)]
+    pub scope_is_exact: bool,
+}
+
+pub fn scope_name(raw: &str) -> Result<SafeText> {
+    SafeText::exact(raw).ok_or(Error::InvalidRecord(
+        "a scope name must be kept exactly, together with the part name that a report adds to it. Use at most 8192 bytes, without tabs, line breaks, control characters or web addresses that hold a password or query",
+    ))
 }
 
 impl Run {
@@ -225,6 +273,10 @@ pub struct Finding {
     pub reference: Option<HttpUrl>,
     #[serde(default)]
     pub suppressed_by_tool: bool,
+    #[serde(default)]
+    pub dependency_use: DependencyUse,
+    #[serde(default)]
+    pub brought_in_by: Option<SafeText>,
 }
 
 impl Finding {
@@ -245,7 +297,15 @@ impl Finding {
             advisories: Vec::new(),
             reference: None,
             suppressed_by_tool: false,
+            dependency_use: DependencyUse::Unknown,
+            brought_in_by: None,
         }
+    }
+
+    pub(crate) fn set_package(&mut self, package: &Package) {
+        self.installed_version = Some(SafeText::new(&package.version));
+        self.dependency_use = package.dependency_use;
+        self.brought_in_by = package.brought_in_by.as_deref().map(SafeText::new);
     }
 }
 

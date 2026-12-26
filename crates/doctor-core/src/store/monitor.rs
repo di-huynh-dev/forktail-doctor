@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Error, Result,
     advisory::{self, AdvisoryRecord, Answer, Fetch},
+    assessment::ExpectedUnit,
     evidence::{Counts, Evidence},
     identity::digest_text,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
     model::{
         Category, Finding, FindingId, JobState, Project, ProjectId, RunId, RunStatus, SourceId,
+        scope_name,
     },
     review::{Change, diff},
     schedule::Schedule,
@@ -112,6 +114,7 @@ pub struct ProjectStatus {
     pub last_attempt_at: Option<Timestamp>,
     pub last_success_at: Option<Timestamp>,
     pub next_refresh_at: Option<Timestamp>,
+    pub expected_units: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -174,7 +177,14 @@ fn read_job(row: &Row<'_>) -> rusqlite::Result<Job> {
 
 impl Store {
     pub fn add_source(&mut self, project: &Project, source: SourceKind) -> Result<Source> {
-        if let SourceKind::Folder { path, format, .. } = &source {
+        if let SourceKind::Folder {
+            path,
+            format,
+            scope,
+            ..
+        } = &source
+        {
+            scope.as_deref().map(scope_name).transpose()?;
             if !Path::new(path).is_absolute() || !fs::metadata(path)?.is_dir() {
                 return Err(Error::InvalidRecord("choose an existing folder to watch"));
             }
@@ -900,6 +910,9 @@ impl Store {
                     .iter()
                     .map(|id| self.load_run(&project.id, id))
                     .collect::<Result<Vec<_>>>()?;
+                let scope = self.scope(&project.id)?;
+                let is_expected = |unit: &&ExpectedUnit| unit.excluded.is_none();
+                let expected_units = scope.map(|s| s.units.iter().filter(is_expected).count());
                 let limit = SignedDuration::from_hours(FRESH_HOURS);
                 let mut counts = Counts::default();
                 for run in &runs {
@@ -932,6 +945,7 @@ impl Store {
                     last_attempt_at: at(attempt)?,
                     last_success_at: at(success)?,
                     next_refresh_at: next,
+                    expected_units,
                 })
             })
             .collect()

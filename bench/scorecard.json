@@ -1,0 +1,156 @@
+{
+  "accuracy": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "unknown": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    }
+  },
+  "coverage_accounting": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 10,
+      "numerator": 10,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 3,
+      "numerator": 3,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 1,
+      "numerator": 1,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "import_fidelity": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 18,
+      "numerator": 18,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 1,
+      "numerator": 1,
+      "state": "measured",
+      "value": 1.0
+    },
+    "secrets": {
+      "denominator": 1,
+      "numerator": 1,
+      "state": "measured",
+      "value": 1.0
+    },
+    "source_security": {
+      "denominator": 5,
+      "numerator": 5,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 3,
+      "numerator": 3,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "manifest_version": 1,
+  "reliability": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 17,
+      "numerator": 17,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 5,
+      "numerator": 5,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 2,
+      "numerator": 2,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "repeats": 3
+}
