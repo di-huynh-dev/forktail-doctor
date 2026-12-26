@@ -20,3 +20,9 @@ cargo test -p doctor-cli --test scorecard
 ```
 
 The test fails when the result differs from `scorecard.json`. After a change you intended, write the new one with `WRITE_SCORECARD=1` and review the difference.
+
+The synthetic files under `inventory/` describe one scope with three components.
+The rows in `contract.json` give the expected name, installed version, usage and relationship.
+The accounting examples describe possible outcomes, including an unknown denominator.
+They are public contract tests and carry no detection credit. An inventory alone has zero
+assessed components. No held-out detection set has been evaluated.

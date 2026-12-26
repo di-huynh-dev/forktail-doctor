@@ -223,3 +223,33 @@ fn invented_and_lost_records_lower_the_score() {
     let refused = json!({"status": "refused", "findings": []});
     assert_eq!(score_import(&benign, &refused)["secrets"], (0, 1));
 }
+
+#[test]
+fn component_accounting_is_separate_from_detection_and_scope_counts() {
+    let contract = read(&bench().join("inventory/contract.json"));
+    for case in contract["cases"].as_array().unwrap() {
+        let assessed = case["assessed"].as_u64().unwrap();
+        let excluded = case["excluded"].as_u64().unwrap();
+        if let Some(total) = case["expected"].as_u64() {
+            assert_eq!(
+                total,
+                contract["inventory"].as_array().unwrap().len() as u64
+            );
+            assert_eq!(
+                total,
+                assessed + excluded + case["unresolved"].as_u64().unwrap()
+            );
+            assert_eq!(
+                case["scope_complete"],
+                assessed > 0 && assessed == total - excluded
+            );
+        } else {
+            assert!(case["unresolved"].is_null());
+            assert_eq!(case["scope_complete"], false);
+        }
+    }
+    assert_eq!(
+        read(&bench().join("scorecard.json"))["accuracy"]["dependencies"]["state"],
+        "unmeasured"
+    );
+}

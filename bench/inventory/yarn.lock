@@ -1,0 +1,12 @@
+# yarn lockfile v1
+
+paper@^1:
+  version "1.2.0"
+
+paper@^2:
+  version "2.0.1"
+
+ink@^1:
+  version "1.0.0"
+  dependencies:
+    paper "^2"

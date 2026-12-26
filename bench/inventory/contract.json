@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "scope": "worker",
+  "inventory": [
+    ["ink", "1.0.0", "development", "direct"],
+    ["paper", "1.2.0", "runtime", "direct"],
+    ["paper", "2.0.1", "development", "transitive"]
+  ],
+  "cases": [
+    {"name":"inventory-only", "expected":3, "assessed":0, "unresolved":3, "excluded":0, "scope_complete":false},
+    {"name":"partial", "expected":3, "assessed":2, "unresolved":1, "excluded":0, "scope_complete":false},
+    {"name":"empty-result", "expected":3, "assessed":3, "unresolved":0, "excluded":0, "scope_complete":true},
+    {"name":"no-input", "expected":null, "assessed":0, "unresolved":null, "excluded":0, "scope_complete":false},
+    {"name":"all-excluded", "expected":3, "assessed":0, "unresolved":0, "excluded":3, "scope_complete":false}
+  ]
+}
