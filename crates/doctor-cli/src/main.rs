@@ -5,13 +5,10 @@ mod evidence;
 mod monitor;
 mod net;
 mod output;
-mod packages;
 mod release;
 mod review;
 mod scan;
 mod scope;
-mod snapshot;
-mod tools;
 mod trust;
 #[cfg(feature = "web")]
 mod web;

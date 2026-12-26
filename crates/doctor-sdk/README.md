@@ -1,6 +1,6 @@
 # Forktail Doctor SDK
 
-The SDK reads saved project reports directly from Doctor's local database. It does not launch the CLI, start an HTTP server or run scanners. Use it from a Rust application, including a Tauri backend. Opening a data directory can initialize or migrate the SQLite database.
+The SDK reads saved project reports directly from Doctor's local database. It does not launch the CLI or start an HTTP server. It runs scanners only with the optional `scan` feature. Use it from a Rust application, including a Tauri backend. Opening a data directory can initialize or migrate the SQLite database.
 
 ## Local development
 
@@ -27,7 +27,7 @@ fn current_report(data_dir: &Path, repo: &Path) -> Result<Option<Report>> {
 }
 ```
 
-Use the same data directory as the CLI's `--data-dir`. The repository path is a separate argument. A lookup does not register a project. Treat a missing report, an unassessed category and a category with zero open findings as different states.
+`Doctor::default_data_dir()` is the folder that the CLI uses without `--data-dir`. The repository path is a separate argument. A lookup does not register a project. Treat a missing report, an unassessed category and a category with zero open findings as different states.
 
 - `Doctor::project_id(path)` resolves the CLI identifier for an existing directory.
 - `doctor.projects()` lists known projects with the most recently checked first.
@@ -40,6 +40,29 @@ From the repository root, run the [Rust example](examples/summary.rs) against a 
 ```sh
 cargo run --locked -p forktail-doctor-sdk --example summary -- /path/to/doctor-data
 ```
+
+## Scanning and decisions
+
+The `scan` feature adds the engine behind `forktail-doctor scan`. The SDK never sends anything without `is_online`, so show the offers and ask first.
+
+```rust
+use forktail_doctor_sdk::{Doctor, Report, Result, ScanOptions, Watch};
+use std::{path::Path, sync::atomic::AtomicBool};
+
+fn check(data_dir: &Path, repo: &Path, ask: impl Fn(&str) -> bool) -> Result<Report> {
+    let options = ScanOptions { is_embedded: true, ..ScanOptions::default() };
+    let mut doctor = Doctor::open(data_dir)?;
+    let offers = doctor.preview_scan(repo, &options)?.offers;
+    let is_online = !offers.is_empty() && offers.iter().all(|offer| ask(&offer.to_string()));
+    let watch = Watch { is_cancelled: &AtomicBool::new(false), on_progress: &|_| {} };
+    doctor.scan(repo, &options, is_online, &watch)
+}
+```
+
+- Set `is_embedded` in a desktop application. Each tool then runs in its own process group, opens no console window and is stopped with everything it started.
+- Set `search_path` when the application does not inherit the user's `PATH`, for example when it is opened from the macOS Finder.
+- Set `is_cancelled` from another thread to stop. A cancelled scan returns `Error::Cancelled` and stores nothing.
+- `doctor.decide(project, finding, choice)` records a decision without changing the report.
 
 ## Tauri integration
 

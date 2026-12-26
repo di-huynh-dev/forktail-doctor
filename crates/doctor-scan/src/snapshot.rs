@@ -7,12 +7,12 @@ use std::{
 };
 
 use doctor_core::{
-    Error,
+    Error, Result,
     model::{Revision, RevisionConfidence},
 };
 use tempfile::TempDir;
 
-use crate::{output::Failure, tools::Toolbox};
+use crate::tools::Toolbox;
 
 const PREFIX: &str = "scan-";
 const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
@@ -34,17 +34,10 @@ pub struct Snapshot {
     pub has_changes: Option<bool>,
 }
 
-fn io_failure(error: io::Error) -> Failure {
-    Failure::from(Error::Io(error.kind()))
-}
-
 impl Snapshot {
-    pub fn take(root: &Path, data: &Path, toolbox: &Toolbox) -> Result<Self, Failure> {
+    pub fn take(root: &Path, data: &Path, toolbox: &Toolbox) -> Result<Self> {
         remove_leftovers(data);
-        let folder = tempfile::Builder::new()
-            .prefix(PREFIX)
-            .tempdir_in(data)
-            .map_err(io_failure)?;
+        let folder = tempfile::Builder::new().prefix(PREFIX).tempdir_in(data)?;
         let mut snapshot = Self {
             folder,
             files: Vec::new(),
@@ -60,7 +53,7 @@ impl Snapshot {
                 files
             }
         };
-        fs::create_dir(snapshot.source()).map_err(io_failure)?;
+        fs::create_dir(snapshot.source())?;
         for file in listed {
             snapshot.copy(root, file)?;
         }
@@ -88,30 +81,28 @@ impl Snapshot {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    pub fn add_rules(&self, rules: &Path) -> Result<(), Failure> {
-        let name = rules.to_string_lossy();
-        let about = |error: io::Error| Failure::about(&name, Error::Io(error.kind()));
+    pub fn add_rules(&self, rules: &Path) -> Result<()> {
         let folder = self.path("rules");
-        fs::create_dir(&folder).map_err(about)?;
-        if fs::metadata(rules).map_err(about)?.is_file() {
+        fs::create_dir(&folder)?;
+        if fs::metadata(rules)?.is_file() {
             let target = folder.join(rules.file_name().unwrap_or_default());
-            fs::copy(rules, target).map_err(about)?;
+            fs::copy(rules, target)?;
             return Ok(());
         }
         let mut files = Vec::new();
         let mut unreadable = 0;
         walk(rules, Path::new(""), &mut files, &mut unreadable);
         if files.is_empty() || unreadable > 0 {
-            return Err(Failure::usage(format!(
-                "{name} has no rules, or some of them cannot be read"
-            )));
+            return Err(Error::InvalidRecord(
+                "there are no rules, or some of them cannot be read",
+            ));
         }
         for file in files {
             let target = folder.join(&file);
             if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(about)?;
+                fs::create_dir_all(parent)?;
             }
-            fs::copy(rules.join(&file), target).map_err(about)?;
+            fs::copy(rules.join(&file), target)?;
         }
         Ok(())
     }
@@ -160,7 +151,7 @@ impl Snapshot {
         Some(files)
     }
 
-    fn copy(&mut self, root: &Path, file: PathBuf) -> Result<(), Failure> {
+    fn copy(&mut self, root: &Path, file: PathBuf) -> Result<()> {
         let is_plain = file
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
@@ -182,10 +173,10 @@ impl Snapshot {
         };
         let to = self.source().join(&file);
         if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent).map_err(io_failure)?;
+            fs::create_dir_all(parent)?;
         }
-        let mut writer = File::create(&to).map_err(io_failure)?;
-        io::copy(&mut reader, &mut writer).map_err(io_failure)?;
+        let mut writer = File::create(&to)?;
+        io::copy(&mut reader, &mut writer)?;
         self.files.push(file);
         Ok(())
     }

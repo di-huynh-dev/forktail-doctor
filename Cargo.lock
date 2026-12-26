@@ -203,6 +203,7 @@ dependencies = [
  "base64",
  "doctor-api",
  "doctor-core",
+ "doctor-scan",
  "forktail-doctor-sdk",
  "jiff",
  "serde",
@@ -225,6 +226,17 @@ dependencies = [
  "sha2",
  "tempfile",
  "ts-rs",
+]
+
+[[package]]
+name = "doctor-scan"
+version = "0.1.0"
+dependencies = [
+ "doctor-core",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -289,6 +301,7 @@ name = "forktail-doctor-sdk"
 version = "0.1.0"
 dependencies = [
  "doctor-core",
+ "doctor-scan",
  "jiff",
  "serde",
  "tempfile",

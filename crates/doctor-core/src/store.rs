@@ -9,7 +9,7 @@ mod trust;
 
 use std::{
     collections::BTreeSet,
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -114,6 +114,22 @@ fn stored_name(value: &impl Serialize) -> Result<String> {
         Ok(serde_json::Value::String(name)) => Ok(name),
         _ => Err(Error::Storage("a record could not be stored")),
     }
+}
+
+pub fn default_data_dir() -> Option<PathBuf> {
+    let from_env = |name: &str| {
+        env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let base = if cfg!(windows) {
+        from_env("LOCALAPPDATA")
+    } else if cfg!(target_os = "macos") {
+        env::home_dir().map(|home| home.join("Library/Application Support"))
+    } else {
+        from_env("XDG_DATA_HOME").or_else(|| env::home_dir().map(|home| home.join(".local/share")))
+    };
+    Some(base?.join("forktail-doctor"))
 }
 
 impl Store {

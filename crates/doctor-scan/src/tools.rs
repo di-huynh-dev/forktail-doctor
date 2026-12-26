@@ -4,7 +4,8 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -22,17 +23,22 @@ pub enum Problem {
     NotStarted,
     TimedOut,
     Stopped,
+    Cancelled,
 }
 
 pub struct Toolbox {
+    pub is_embedded: bool,
     project: PathBuf,
     folders: Vec<PathBuf>,
 }
 
 impl Toolbox {
-    pub fn outside(project: &Path) -> Self {
+    pub fn outside(project: &Path, search_path: Option<&OsStr>, is_embedded: bool) -> Self {
         let mut seen = HashSet::new();
-        let path = env::var_os("PATH").unwrap_or_default();
+        let path = match search_path {
+            Some(path) => path.to_owned(),
+            None => env::var_os("PATH").unwrap_or_default(),
+        };
         let folders = env::split_paths(&path)
             .filter(|folder| folder.is_absolute())
             .filter(|folder| {
@@ -41,6 +47,7 @@ impl Toolbox {
             })
             .collect();
         Self {
+            is_embedded,
             project: project.to_path_buf(),
             folders,
         }
@@ -71,6 +78,9 @@ impl Toolbox {
         for name in REPOSITORY_VARIABLES {
             command.env_remove(name);
         }
+        if self.is_embedded {
+            separate(&mut command);
+        }
         command
     }
 
@@ -85,7 +95,11 @@ impl Toolbox {
         folder: &Path,
         output: &Path,
         limit: Duration,
+        is_cancelled: &AtomicBool,
     ) -> Result<i32, Problem> {
+        if is_cancelled.load(Ordering::Relaxed) {
+            return Err(Problem::Cancelled);
+        }
         let output = File::create(output).map_err(|_| Problem::NotStarted)?;
         let mut child = self
             .command(program, folder)
@@ -97,11 +111,13 @@ impl Toolbox {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return status.code().ok_or(Problem::Stopped),
-                Ok(None) if started.elapsed() < limit => thread::sleep(POLL),
+                Ok(None) if started.elapsed() < limit && !is_cancelled.load(Ordering::Relaxed) => {
+                    thread::sleep(POLL);
+                }
                 result => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    self.stop(&mut child);
                     return Err(match result {
+                        Ok(_) if is_cancelled.load(Ordering::Relaxed) => Problem::Cancelled,
                         Ok(_) => Problem::TimedOut,
                         Err(_) => Problem::Stopped,
                     });
@@ -109,6 +125,45 @@ impl Toolbox {
             }
         }
     }
+
+    fn stop(&self, child: &mut Child) {
+        if self.is_embedded {
+            stop_tree(child.id());
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(unix)]
+fn separate(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(windows)]
+fn separate(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+fn stop_tree(id: u32) {
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &id.to_string(), "/T", "/F"]);
+        separate(&mut command);
+        command
+    } else {
+        let mut command = Command::new("kill");
+        command.args(["-KILL", "--", &format!("-{id}")]);
+        command
+    };
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 #[cfg(unix)]

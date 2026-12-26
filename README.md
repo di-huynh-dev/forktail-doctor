@@ -337,7 +337,7 @@ JSON output carries `schema_version` 1. Readers should ignore fields they do not
 
 ## Development
 
-The Cargo workspace contains [doctor-core](crates/doctor-core) for evidence and policy, the [Rust SDK](crates/doctor-sdk) for reading reports, [doctor-api](crates/doctor-api) for the loopback Axum service and [doctor-cli](crates/doctor-cli) for the executable. The SDK guide includes a Rust example and a Tauri integration sketch.
+The Cargo workspace contains [doctor-core](crates/doctor-core) for evidence and policy, [doctor-scan](crates/doctor-scan) for running the installed tools, the [Rust SDK](crates/doctor-sdk) for other applications, [doctor-api](crates/doctor-api) for the loopback Axum service and [doctor-cli](crates/doctor-cli) for the executable. The SDK guide includes a Rust example and a Tauri integration sketch.
 
 The pnpm workspace uses Turborepo. [The React app](apps/web) consumes the shared [API clients](packages/api-client), [generated TypeScript contract](packages/types), [UI components](packages/ui) and [theme tokens](packages/design-tokens). Vite emits relative asset URLs so the page works under the random session path. The offline inventory export is independent of the web app.
 

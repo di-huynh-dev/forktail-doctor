@@ -1,9 +1,13 @@
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
-use doctor_core::{Error, model::Project, store::Store};
+use doctor_core::{
+    Error,
+    model::Project,
+    store::{Store, default_data_dir},
+};
 use jiff::Timestamp;
 
 use crate::{args::Args, output::Failure};
@@ -38,22 +42,9 @@ pub fn data_dir(args: &Args) -> Result<PathBuf, Failure> {
     if let Some(path) = args.path("--data-dir")? {
         return Ok(path);
     }
-    let from_env = |name: &str| {
-        env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
-    let base = if cfg!(windows) {
-        from_env("LOCALAPPDATA")
-    } else if cfg!(target_os = "macos") {
-        env::home_dir().map(|home| home.join("Library/Application Support"))
-    } else {
-        from_env("XDG_DATA_HOME").or_else(|| env::home_dir().map(|home| home.join(".local/share")))
-    };
-    base.map(|base| base.join("forktail-doctor"))
-        .ok_or_else(|| {
-            Failure::usage("no user data folder was found. Choose one with --data-dir".into())
-        })
+    default_data_dir().ok_or_else(|| {
+        Failure::usage("no user data folder was found. Choose one with --data-dir".into())
+    })
 }
 
 fn resolve(path: &Path) -> Result<PathBuf, Failure> {

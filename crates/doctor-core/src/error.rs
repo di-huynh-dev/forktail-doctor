@@ -18,6 +18,7 @@ pub enum Error {
     Conflict(&'static str),
     NotFound(&'static str),
     NotTrusted(&'static str),
+    Cancelled,
     Storage(&'static str),
     NewerDatabase { found: i64, supported: i64 },
 }
@@ -40,6 +41,7 @@ impl Error {
             Self::Conflict(_) => "CONFLICT",
             Self::NotFound(_) => "NOT_FOUND",
             Self::NotTrusted(_) => "NOT_TRUSTED",
+            Self::Cancelled => "CANCELLED",
             Self::Storage(_) => "STORAGE_FAILED",
             Self::NewerDatabase { .. } => "NEWER_DATABASE",
         }
@@ -51,6 +53,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Cancelled => write!(f, "the scan was cancelled and nothing was stored"),
             Self::Io(kind) => write!(f, "cannot read the file: {kind}"),
             Self::NotRegularFile => {
                 write!(

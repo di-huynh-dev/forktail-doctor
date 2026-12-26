@@ -3,9 +3,10 @@
 //! Use a blocking worker when calling from an async desktop application.
 mod live;
 mod report;
+#[cfg(feature = "scan")]
+mod scan;
 mod types;
 
-use doctor_core::store::Store;
 pub use doctor_core::{
     Error, Result,
     assessment::{Assessment, Freshness, ScopeCoverage, UnitResult, UnitState, UnitTotals},
@@ -16,8 +17,21 @@ pub use doctor_core::{
     review::{Change, Reason, Verdict},
     scan::ScanState,
 };
-use std::path::Path;
+use doctor_core::{
+    model::ProjectId,
+    store::{NewDecision, Store},
+};
+#[cfg(feature = "scan")]
+pub use scan::*;
+use std::path::{Path, PathBuf};
 pub use types::*;
+
+pub struct Choice<'a> {
+    pub disposition: Disposition,
+    pub reason: &'a str,
+    pub actor: &'a str,
+    pub expires_at: Option<jiff::Timestamp>,
+}
 
 pub struct Doctor {
     store: Store,
@@ -42,6 +56,34 @@ impl Doctor {
     /// Return saved evidence and recalculate coverage at the current time.
     pub fn report(&self, id: &str) -> Result<Report> {
         report::project(&self.store, id, jiff::Timestamp::now())
+    }
+
+    pub fn default_data_dir() -> Option<PathBuf> {
+        doctor_core::store::default_data_dir()
+    }
+
+    pub fn decide(&mut self, project: &str, finding: &str, choice: &Choice<'_>) -> Result<()> {
+        let project = ProjectId::parse(project)?;
+        for id in self.store.latest_runs(&project)? {
+            let run = self.store.load_run(&project, &id)?;
+            let mut findings = run.findings().iter();
+            let Some(found) = findings.find(|known| known.id.as_str() == finding) else {
+                continue;
+            };
+            let decision = NewDecision {
+                run: &run,
+                finding_key: &found.key.value,
+                disposition: choice.disposition,
+                rationale: choice.reason,
+                actor: choice.actor,
+                created_at: jiff::Timestamp::now(),
+                expires_at: choice.expires_at,
+            };
+            return self.store.decide(&project, &decision).map(|_| ());
+        }
+        Err(Error::NotFound(
+            "The latest results do not have this finding",
+        ))
     }
 
     pub fn report_for_path(&self, path: impl AsRef<Path>) -> Result<Report> {

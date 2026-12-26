@@ -29,7 +29,7 @@ jobs:
       - run: pnpm build
       - run: cargo +stable fmt --all --check
       - run: cargo +stable clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo +stable test --workspace --locked
+      - run: cargo +stable test --workspace --all-features --locked
       - run: cargo +stable build --release --locked
       - run: cargo +stable check --locked -p doctor-cli --no-default-features
       - if: runner.os == 'Linux'

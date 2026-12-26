@@ -190,7 +190,7 @@ impl Request {
     }
 
     pub fn write(&self, folder: &Path) -> std::io::Result<()> {
-        fs::create_dir(folder)?;
+        fs::create_dir_all(folder)?;
         self.files
             .iter()
             .try_for_each(|(name, bytes)| fs::write(folder.join(name), bytes))
