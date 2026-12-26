@@ -222,6 +222,7 @@ pub fn attested_options(
         observed_at: entry.observed_at,
         skipped: entry.skipped,
         confirm_complete: entry.complete,
+        lockfile: None,
         attestation: Some(attestation),
     })
 }

@@ -14,6 +14,8 @@ use crate::{
     sarif,
     text::SafeText,
     trust::Attestation,
+    yarn_audit,
+    yarn_lock::YarnLock,
 };
 
 pub const DEFAULT_SCOPE: &str = "project";
@@ -24,6 +26,7 @@ pub enum ReportFormat {
     Sarif,
     CycloneDx,
     BunAudit,
+    YarnAudit,
 }
 
 impl ReportFormat {
@@ -31,6 +34,7 @@ impl ReportFormat {
         ("sarif", ReportFormat::Sarif),
         ("cyclonedx", ReportFormat::CycloneDx),
         ("bun-audit", ReportFormat::BunAudit),
+        ("yarn-audit", ReportFormat::YarnAudit),
     ];
 
     pub fn name(self) -> &'static str {
@@ -52,6 +56,7 @@ pub struct ImportOptions {
     pub skipped: Option<u64>,
     pub confirm_complete: bool,
     pub attestation: Option<Attestation>,
+    pub lockfile: Option<YarnLock>,
 }
 
 pub struct ImportContext<'a> {
@@ -93,11 +98,24 @@ pub fn import_report(
     context: &ImportContext<'_>,
     limits: &Limits,
 ) -> Result<ImportBatch> {
-    let json = parse_json(bytes.as_slice(), limits)?;
+    if context.options.lockfile.is_some() {
+        if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
+            return Err(Error::InvalidRecord(
+                "--lockfile works only with bun-audit and yarn-audit reports",
+            ));
+        }
+        if context.options.attestation.is_some() {
+            return Err(Error::Conflict(
+                "a lockfile cannot be added to a signed report, because the signature does not cover it",
+            ));
+        }
+    }
+    let json = || parse_json(bytes.as_slice(), limits);
     let parsed = match format {
-        ReportFormat::Sarif => sarif::parse(&json, context, limits)?,
-        ReportFormat::CycloneDx => cyclonedx::parse(&json, context, limits)?,
-        ReportFormat::BunAudit => bun_audit::parse(&json, context, limits)?,
+        ReportFormat::Sarif => sarif::parse(&json()?, context, limits)?,
+        ReportFormat::CycloneDx => cyclonedx::parse(&json()?, context, limits)?,
+        ReportFormat::BunAudit => bun_audit::parse(&json()?, context, limits)?,
+        ReportFormat::YarnAudit => yarn_audit::parse(bytes, context, limits)?,
     };
     let key = import_key(bytes, format, context);
     let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
@@ -140,13 +158,22 @@ fn import_key(bytes: &ReportBytes, format: ReportFormat, context: &ImportContext
         .attestation
         .as_ref()
         .map(|attestation| attestation.statement_sha256.as_str());
+    let lockfile = options
+        .lockfile
+        .as_ref()
+        .map(|lock| format!("lockfile {}", lock.digest()));
     let parts = [
         context.project_id.as_str(),
         format.name(),
         &content,
         &settings,
     ];
-    digest_text(parts.into_iter().chain(statement))
+    digest_text(
+        parts
+            .into_iter()
+            .chain(statement)
+            .chain(lockfile.as_deref()),
+    )
 }
 
 fn build(

@@ -24,6 +24,8 @@ pub mod schema;
 pub mod store;
 pub mod text;
 pub mod trust;
+mod yarn_audit;
+pub mod yarn_lock;
 
 pub use error::{Error, Result};
 

@@ -1,0 +1,471 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+
+use semver::Version;
+use serde_json::Value;
+
+use crate::{
+    Error, Result,
+    identity::digest,
+    input::{Limits, ReportBytes, parse_json},
+    model::DependencyUse,
+};
+
+pub(crate) const LOOKUP_COST: usize = 16;
+const HEADER: &str = "# yarn lockfile v1";
+const DAMAGED: Error = Error::InvalidRecord(
+    "the lockfile is not a readable yarn.lock from Yarn 1. Run yarn install and try again",
+);
+const BAD_MANIFEST: Error =
+    Error::InvalidRecord("the manifest is not a package.json with readable dependency lists");
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YarnLock {
+    digest: String,
+    packages: Vec<Package>,
+    by_name: BTreeMap<String, Vec<usize>>,
+    unchecked: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Package {
+    pub version: String,
+    pub dependency_use: DependencyUse,
+    pub brought_in_by: Option<String>,
+}
+
+#[derive(Default)]
+struct Entry {
+    patterns: Vec<String>,
+    version: Option<String>,
+    needs: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+struct Reached {
+    roots: HashMap<usize, String>,
+    has_gap: bool,
+}
+
+struct Graph<'a> {
+    entries: &'a [Entry],
+    by_pattern: HashMap<&'a str, usize>,
+    by_name: &'a BTreeMap<String, Vec<usize>>,
+}
+
+impl YarnLock {
+    pub fn parse(lock: &ReportBytes, manifest: &ReportBytes, limits: &Limits) -> Result<Self> {
+        let text = std::str::from_utf8(lock.as_slice()).map_err(|_| Error::NotUtf8)?;
+        let entries = parse_entries(text)?;
+        let manifest_json = parse_json(manifest.as_slice(), limits)?;
+        if !manifest_json.is_object() {
+            return Err(BAD_MANIFEST);
+        }
+        let mut by_name: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (index, entry) in entries.iter().enumerate() {
+            let names: BTreeSet<_> = entry.patterns.iter().flat_map(|p| names_of(p)).collect();
+            for name in names {
+                by_name.entry(name.to_string()).or_default().push(index);
+            }
+        }
+        let graph = Graph {
+            entries: &entries,
+            by_pattern: entries
+                .iter()
+                .enumerate()
+                .flat_map(|(index, entry)| entry.patterns.iter().map(move |p| (p.as_str(), index)))
+                .collect(),
+            by_name: &by_name,
+        };
+        let mut runtime = graph.reach(
+            [
+                dependencies(&manifest_json, "dependencies")?,
+                dependencies(&manifest_json, "optionalDependencies")?,
+            ]
+            .concat(),
+        );
+        let peers = graph.reach(dependencies(&manifest_json, "peerDependencies")?);
+        for (index, root) in peers.roots {
+            runtime.roots.entry(index).or_insert(root);
+        }
+        let development = graph.reach(dependencies(&manifest_json, "devDependencies")?);
+        let explains_all = (0..entries.len()).all(|index| {
+            runtime.roots.contains_key(&index) || development.roots.contains_key(&index)
+        });
+        let is_whole = explains_all && !runtime.has_gap && manifest_json["workspaces"].is_null();
+        let packages = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let runtime_root = runtime.roots.get(&index);
+                let root = runtime_root.or_else(|| development.roots.get(&index));
+                Package {
+                    version: entry.version.clone().unwrap_or_default(),
+                    dependency_use: match (runtime_root, root) {
+                        (Some(_), _) => DependencyUse::Runtime,
+                        (None, Some(_)) if is_whole => DependencyUse::Development,
+                        _ => DependencyUse::Unknown,
+                    },
+                    brought_in_by: root.cloned(),
+                }
+            })
+            .collect();
+        let unchecked = entries.iter().filter(|entry| entry.is_special()).count();
+        Ok(Self {
+            digest: digest([lock.as_slice(), manifest.as_slice()]),
+            packages,
+            by_name,
+            unchecked: unchecked as u64,
+        })
+    }
+
+    pub(crate) fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.packages.len() as u64
+    }
+
+    pub(crate) fn unchecked(&self) -> u64 {
+        self.unchecked
+    }
+
+    pub(crate) fn installed(&self, name: &str) -> Vec<&Package> {
+        let mut found: Vec<_> = self
+            .by_name
+            .get(name)
+            .into_iter()
+            .flatten()
+            .map(|index| &self.packages[*index])
+            .collect();
+        found.sort_by(|a, b| a.version.cmp(&b.version));
+        found
+    }
+}
+
+impl Entry {
+    fn is_special(&self) -> bool {
+        self.patterns
+            .iter()
+            .filter_map(|pattern| split_pattern(pattern))
+            .any(|(_, range)| range.contains([':', '/']))
+    }
+}
+
+impl Graph<'_> {
+    fn find(&self, name: &str, range: &str) -> Option<usize> {
+        let exact = self.by_pattern.get(format!("{name}@{range}").as_str());
+        exact
+            .copied()
+            .or_else(|| match self.by_name.get(name)?[..] {
+                [only] => Some(only),
+                _ => None,
+            })
+    }
+
+    fn reach(&self, direct: Vec<(String, String)>) -> Reached {
+        let mut reached = Reached::default();
+        let mut queue = VecDeque::new();
+        for (name, range) in direct {
+            match self.find(&name, &range) {
+                Some(index) => queue.push_back((index, name)),
+                None => reached.has_gap = true,
+            }
+        }
+        while let Some((index, root)) = queue.pop_front() {
+            if reached.roots.contains_key(&index) {
+                continue;
+            }
+            for (name, range) in &self.entries[index].needs {
+                match self.find(name, range) {
+                    Some(next) => queue.push_back((next, root.clone())),
+                    None => reached.has_gap = true,
+                }
+            }
+            reached.roots.insert(index, root);
+        }
+        reached
+    }
+}
+
+fn dependencies(manifest: &Value, list: &str) -> Result<Vec<(String, String)>> {
+    match &manifest[list] {
+        Value::Null => Ok(Vec::new()),
+        Value::Object(entries) => entries
+            .iter()
+            .map(|(name, range)| {
+                let range = range.as_str().ok_or(BAD_MANIFEST)?;
+                Ok((name.clone(), range.to_string()))
+            })
+            .collect(),
+        _ => Err(BAD_MANIFEST),
+    }
+}
+
+fn split_pattern(pattern: &str) -> Option<(&str, &str)> {
+    let at = pattern.get(1..)?.find('@')? + 1;
+    Some((&pattern[..at], &pattern[at + 1..]))
+}
+
+fn names_of(pattern: &str) -> Vec<&str> {
+    let Some((name, range)) = split_pattern(pattern) else {
+        return vec![pattern];
+    };
+    match range.strip_prefix("npm:") {
+        Some(target) => vec![name, split_pattern(target).map_or(target, |(real, _)| real)],
+        None => vec![name],
+    }
+}
+
+fn parse_entries(text: &str) -> Result<Vec<Entry>> {
+    if text.lines().any(|line| line.starts_with("__metadata:")) {
+        return Err(Error::UnsupportedFormat(
+            "this yarn.lock was written by Yarn 2 or later. Only lockfiles from Yarn 1 are supported",
+        ));
+    }
+    if !text.lines().take(10).any(|line| line.trim() == HEADER) {
+        return Err(DAMAGED);
+    }
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut in_needs = false;
+    for line in text.lines().map(str::trim_end) {
+        let body = line.trim_start();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        match line.len() - body.len() {
+            0 => {
+                let keys = body.strip_suffix(':').ok_or(DAMAGED)?;
+                entries.push(Entry {
+                    patterns: parse_patterns(keys)?,
+                    ..Entry::default()
+                });
+                in_needs = false;
+            }
+            2 => {
+                let entry = entries.last_mut().ok_or(DAMAGED)?;
+                in_needs = matches!(body, "dependencies:" | "optionalDependencies:");
+                if let Some(rest) = body.strip_prefix("version ") {
+                    entry.version = Some(take_token(rest)?.0);
+                }
+            }
+            4 => {
+                let entry = entries.last_mut().ok_or(DAMAGED)?;
+                if in_needs {
+                    let (name, rest) = take_token(body)?;
+                    let (range, _) = take_token(rest.trim_start())?;
+                    entry.needs.push((name, range));
+                }
+            }
+            _ => return Err(DAMAGED),
+        }
+    }
+    let is_complete = |entry: &Entry| entry.version.as_ref().is_some_and(|v| !v.is_empty());
+    if !entries.iter().all(is_complete) {
+        return Err(DAMAGED);
+    }
+    Ok(entries)
+}
+
+fn parse_patterns(keys: &str) -> Result<Vec<String>> {
+    let mut patterns = Vec::new();
+    let mut rest = keys;
+    loop {
+        let (pattern, after) = take_token(rest)?;
+        patterns.push(pattern);
+        rest = match after.strip_prefix(',') {
+            Some(more) => more.trim_start(),
+            None if after.is_empty() => return Ok(patterns),
+            None => return Err(DAMAGED),
+        };
+    }
+}
+
+fn take_token(text: &str) -> Result<(String, &str)> {
+    let end = if text.starts_with('"') {
+        let mut escaped = false;
+        let close = text.char_indices().skip(1).find(|(_, c)| {
+            let closes = *c == '"' && !escaped;
+            escaped = *c == '\\' && !escaped;
+            closes
+        });
+        close.ok_or(DAMAGED)?.0 + 1
+    } else {
+        text.find([',', ' ']).unwrap_or(text.len())
+    };
+    let (token, rest) = text.split_at(end);
+    let token = if token.starts_with('"') {
+        serde_json::from_str(token).map_err(|_| DAMAGED)?
+    } else {
+        token.to_string()
+    };
+    if token.is_empty() && !text.starts_with('"') {
+        return Err(DAMAGED);
+    }
+    Ok((token, rest))
+}
+
+pub(crate) fn is_in_range(range: &str, version: &str) -> Option<bool> {
+    let version = Version::parse(version).ok()?;
+    let mut any = false;
+    for part in range.split("||") {
+        any |= is_in_set(part, &version)?;
+    }
+    Some(any)
+}
+
+fn is_in_set(set: &str, version: &Version) -> Option<bool> {
+    let mut all = true;
+    let mut words = set.split_whitespace();
+    while let Some(word) = words.next() {
+        let bare = word.trim_start_matches(['<', '>', '=']);
+        let operator = &word[..word.len() - bare.len()];
+        if operator.is_empty() && bare == "*" {
+            continue;
+        }
+        let bound = if bare.is_empty() { words.next()? } else { bare };
+        let order = version.cmp_precedence(&Version::parse(bound).ok()?);
+        all &= match operator {
+            "<" => order.is_lt(),
+            "<=" => order.is_le(),
+            ">" => order.is_gt(),
+            ">=" => order.is_ge(),
+            "=" | "" => order.is_eq(),
+            _ => return None,
+        };
+    }
+    Some(all)
+}
+
+#[cfg(test)]
+pub(crate) fn lock_text(lock: &str, manifest: &str) -> Result<YarnLock> {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        crate::input::read_report(&path, &Limits::DEFAULT).unwrap()
+    };
+    YarnLock::parse(
+        &read("yarn.lock", &format!("{HEADER}\n\n{lock}")),
+        &read("package.json", manifest),
+        &Limits::DEFAULT,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHARED: &str = "app@^1.0.0:\n  version \"1.2.0\"\n  dependencies:\n    \"@acme/core\" \"^3.0.0\"\n    cycle \"*\"\n\n\"@acme/core@^3.0.0\":\n  version \"3.1.0\"\n\ncycle@*:\n  version \"1.0.0\"\n  optionalDependencies:\n    app \"^1.0.0\"\n\nlint@8.0.0:\n  version \"8.0.0\"\n  dependencies:\n    \"@acme/core\" \"^3.0.0\"\n    glob \">= 1 < 3\"\n\n\"glob@>= 1 < 3\", glob@^2.0.0:\n  version \"2.5.0\"\n";
+
+    fn uses(lock: &YarnLock, name: &str) -> Vec<(String, DependencyUse, Option<String>)> {
+        lock.installed(name)
+            .into_iter()
+            .map(|p| (p.version.clone(), p.dependency_use, p.brought_in_by.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_package_shared_with_runtime_code_is_not_development_only() {
+        let manifest =
+            r#"{"dependencies": {"app": "^1.0.0"}, "devDependencies": {"lint": "8.0.0"}}"#;
+        let lock = lock_text(SHARED, manifest).unwrap();
+        let expect = |name, version: &str, dependency_use, root: &str| {
+            assert_eq!(
+                uses(&lock, name),
+                [(version.into(), dependency_use, Some(root.into()))]
+            );
+        };
+        expect("@acme/core", "3.1.0", DependencyUse::Runtime, "app");
+        expect("cycle", "1.0.0", DependencyUse::Runtime, "app");
+        expect("glob", "2.5.0", DependencyUse::Development, "lint");
+        assert_eq!((lock.len(), lock.unchecked()), (5, 0));
+        assert!(lock.installed("absent").is_empty());
+        let windows = lock_text(&SHARED.replace('\n', "\r\n"), manifest).unwrap();
+        assert_eq!(uses(&windows, "glob"), uses(&lock, "glob"));
+    }
+
+    #[test]
+    fn development_is_never_claimed_when_runtime_packages_may_be_missing() {
+        for manifest in [
+            r#"{"dependencies": {"local": "link:../local"}, "devDependencies": {"lint": "8.0.0"}}"#,
+            r#"{"workspaces": ["packages/*"], "devDependencies": {"lint": "8.0.0"}}"#,
+            r#"{"devDependencies": {"lint": "8.0.0"}}"#,
+        ] {
+            let lock = lock_text(SHARED, manifest).unwrap();
+            assert_eq!(uses(&lock, "glob")[0].1, DependencyUse::Unknown);
+            assert_eq!(uses(&lock, "app")[0].1, DependencyUse::Unknown);
+        }
+        let peer = r#"{"dependencies": {"app": "^1.0.0"}, "peerDependencies": {"glob": "2"}, "devDependencies": {"lint": "8.0.0"}}"#;
+        let lock = lock_text(SHARED, peer).unwrap();
+        assert_eq!(uses(&lock, "glob")[0].1, DependencyUse::Runtime);
+        assert_eq!(uses(&lock, "lint")[0].1, DependencyUse::Development);
+    }
+
+    #[test]
+    fn optional_packages_of_runtime_code_are_runtime() {
+        let lock = "app@1:\n  version \"1.0.0\"\n  optionalDependencies:\n    native \"1\"\n\nnative@1:\n  version \"1.0.0\"\n";
+        let manifest =
+            r#"{"optionalDependencies": {"app": "1"}, "devDependencies": {"native": "1"}}"#;
+        let lock = lock_text(lock, manifest).unwrap();
+        assert_eq!(uses(&lock, "native")[0].1, DependencyUse::Runtime);
+    }
+
+    #[test]
+    fn aliases_are_found_by_both_names_and_counted_as_unchecked() {
+        let lock = "\"old@npm:@acme/left@1.0.0\":\n  version \"1.0.0\"\n\n\"mine@git+https://example.com/mine.git\":\n  version \"2.0.0\"\n\n\"@acme/left@^2.0.0\":\n  version \"2.0.0\"\n";
+        let manifest = r#"{"dependencies": {"old": "npm:@acme/left@1.0.0", "@acme/left": "^2.0.0",
+            "mine": "git+https://example.com/mine.git"}}"#;
+        let lock = lock_text(lock, manifest).unwrap();
+        let versions = |name| lock.installed(name).len();
+        assert_eq!((versions("old"), versions("@acme/left")), (1, 2));
+        assert_eq!(lock.unchecked(), 2);
+    }
+
+    #[test]
+    fn rejects_files_it_cannot_read_in_full() {
+        let manifest = "{}";
+        for lock in [
+            "left@1:\n",
+            "left@1\n  version \"1\"\n",
+            "  version \"1\"\n",
+            "\"left@1:\n  version \"1\"\n",
+            "left@1:\n  version \"1\"\n<<<<<<< HEAD\n",
+            "left@1,:\n  version \"1\"\n",
+            "left@1:\n   version \"1\"\n",
+        ] {
+            assert_eq!(lock_text(lock, manifest).err(), Some(DAMAGED), "{lock}");
+        }
+        let modern = lock_text("__metadata:\n  version: 8\n", manifest);
+        assert!(matches!(modern, Err(Error::UnsupportedFormat(_))));
+        for manifest in [
+            "[]",
+            r#"{"dependencies": []}"#,
+            r#"{"dependencies": {"a": 1}}"#,
+        ] {
+            assert_eq!(lock_text("", manifest).err(), Some(BAD_MANIFEST));
+        }
+        assert_eq!(lock_text("", "{}").unwrap().len(), 0);
+    }
+
+    #[test]
+    fn compares_versions_with_registry_ranges() {
+        for (range, version, expected) in [
+            (">=1.0.0 <1.15.2", "1.9.0", Some(true)),
+            (">=1.0.0 <1.15.2", "1.15.2", Some(false)),
+            ("<=1.1.11 || >=2.0.0 <=2.0.1", "2.0.1", Some(true)),
+            ("<=1.1.11 || >=2.0.0 <=2.0.1", "1.1.12", Some(false)),
+            ("< 1.0.10", "1.0.9", Some(true)),
+            ("=1.0.0", "1.0.0", Some(true)),
+            ("<2.0.0", "2.0.0-beta.1", Some(true)),
+            ("*", "9.9.9", Some(true)),
+            ("", "9.9.9", Some(true)),
+            ("^1.0.0", "1.1.0", None),
+            ("1.x", "1.1.0", None),
+            ("<1.0.0", "not a version", None),
+            ("<", "1.0.0", None),
+        ] {
+            assert_eq!(is_in_range(range, version), expected, "{range} {version}");
+        }
+    }
+}

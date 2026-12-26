@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{
     Result,
-    model::{Category, Disposition, Finding, ProjectId, RunId, Severity},
+    model::{Category, DependencyUse, Disposition, Finding, ProjectId, RunId, Severity},
     store::{Store, damaged_record, storage_error, stored_name},
     text::SafeText,
 };
@@ -25,6 +25,7 @@ pub struct FindingFilter {
     pub tool: Option<String>,
     pub category: Option<Category>,
     pub severity: Option<Severity>,
+    pub dependency_use: Option<DependencyUse>,
     pub finding_id: Option<String>,
     pub disposition: Option<Disposition>,
     pub now: Timestamp,
@@ -72,6 +73,13 @@ impl Store {
         }
         if let Some(category) = &filter.category {
             require("f.category = ?", stored_name(category)?);
+        }
+        if let Some(wanted) = &filter.dependency_use {
+            require(
+                "COALESCE(json_extract(f.record, '$.dependency_use'), 'unknown') = ?",
+                stored_name(wanted)?,
+            );
+            require("f.category = ?", stored_name(&Category::Dependencies)?);
         }
         if let Some(id) = &filter.finding_id {
             require("f.id = ?", id.clone());

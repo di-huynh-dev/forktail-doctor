@@ -9,6 +9,7 @@ use crate::{
     remote::{HttpUrl, RemoteUrl},
     text::SafeText,
     trust::Attestation,
+    yarn_lock::Package,
 };
 
 const MAX_ID_BYTES: usize = 128;
@@ -85,6 +86,18 @@ record_enums! {
     KeyStrength { Strong, Weak }
     Relationship { Root, Direct, Transitive, Unknown }
     DeploymentStatus { Pending, Succeeded, Failed, RolledBack }
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DependencyUse {
+    Runtime,
+    Development,
+    #[default]
+    Unknown,
 }
 
 impl Category {
@@ -225,6 +238,10 @@ pub struct Finding {
     pub reference: Option<HttpUrl>,
     #[serde(default)]
     pub suppressed_by_tool: bool,
+    #[serde(default)]
+    pub dependency_use: DependencyUse,
+    #[serde(default)]
+    pub brought_in_by: Option<SafeText>,
 }
 
 impl Finding {
@@ -245,7 +262,15 @@ impl Finding {
             advisories: Vec::new(),
             reference: None,
             suppressed_by_tool: false,
+            dependency_use: DependencyUse::Unknown,
+            brought_in_by: None,
         }
+    }
+
+    pub(crate) fn set_package(&mut self, package: &Package) {
+        self.installed_version = Some(SafeText::new(&package.version));
+        self.dependency_use = package.dependency_use;
+        self.brought_in_by = package.brought_in_by.as_deref().map(SafeText::new);
     }
 }
 

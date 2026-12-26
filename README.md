@@ -27,13 +27,34 @@ forktail-doctor --help
 |---|---|---|
 | `sarif` | SARIF 2.1.0 JSON | Severity comes from `security-severity` only: 9.0 critical, 7.0 high, 4.0 medium, above 0 low. A plain `error` or `warning` level stays unknown |
 | `cyclonedx` | CycloneDX 1.6 JSON | Keeps components, versions, relationships and listed vulnerabilities. An inventory without vulnerabilities is never treated as a clean check |
-| `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--skipped N` if you know it |
+| `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--lockfile` for the versions and `--skipped N` if you know it |
+| `yarn-audit` | `yarn audit --json` from Yarn 1 | Add `--lockfile`, because Yarn does not say which packages it left out |
 
 These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gosec, Semgrep (source security), Gitleaks, TruffleHog (secrets), OSV-Scanner (dependencies), Checkov, KICS, tfsec (infrastructure), Hadolint (container), Clippy, ESLint (code quality). Any other tool is `unknown` until you pass `--category`.
 
 Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
 
 Many tools do not say when they ran or whether they finished. Add `--observed-at`, `--confirm-complete` and `--ruleset` when you know the answer. Without them the evidence stays incomplete.
+
+### Reading yarn.lock
+
+```sh
+yarn audit --json > audit.json
+forktail-doctor import --project . --format yarn-audit --input audit.json --lockfile yarn.lock
+forktail-doctor findings --project . --use runtime
+```
+
+`yarn audit` ends with a nonzero exit code when it finds problems, and it sends your package names to the registry. Doctor only reads its output.
+
+With `--lockfile`, Doctor reads `yarn.lock` and the `package.json` next to it, or the one given with `--manifest`. It works with `yarn-audit` and `bun-audit` reports and adds:
+
+- The installed version, and the direct dependency that brings the package in. There may be more than one, and Doctor shows the nearest
+- Whether a package is used at runtime or for development only. A package that both need counts as runtime. Yarn's own `dev` field is ignored, because it is always false
+- Packages that `yarn audit` skipped, such as those left out by `--groups` or installed under an alias. The evidence then stays partial
+
+"Runtime" means that a package is reached from `dependencies`. It does not prove that your code runs the affected part. Development packages still count in the gate, because they run on developer and build machines. With Yarn workspaces, when a runtime dependency is missing from the lockfile, or when the lockfile has packages that the `package.json` does not explain, the use stays unknown instead of development only. In a workspace project, use the `package.json` at the root. If you pass the one of a single workspace, Doctor cannot always notice.
+
+Lockfiles from Yarn 2 and later are not supported, and a lockfile cannot be added to a signed report.
 
 ## Checking a change
 
