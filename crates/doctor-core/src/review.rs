@@ -76,6 +76,57 @@ pub enum Reason {
     ExpectedUnitIncomplete,
 }
 
+pub fn next_action(code: Reason) -> &'static str {
+    match code {
+        Reason::NewCritical | Reason::ReopenedCritical => {
+            "Fix the issue, run the tool again and import the new report, or record an accepted risk with decide"
+        }
+        Reason::ReviewRequired => "Look at the finding and record a decision with decide",
+        Reason::SeverityUnknown => {
+            "Look at the finding, because the tool gave no severity, and record a decision with decide"
+        }
+        Reason::ExceptionExpired => "Fix the issue or record a new decision with decide",
+        Reason::AmbiguousMatch => {
+            "Look at the finding in both reports, because it cannot be matched with certainty, and record a decision with decide"
+        }
+        Reason::PolicyUnavailable => {
+            "Use a policy that this version of Forktail Doctor supports, or update it"
+        }
+        Reason::NoEvidence => "Import a report that this policy covers",
+        Reason::EvidenceNotVerified => {
+            "Import the report with a signed statement from a key you added with trust add"
+        }
+        Reason::ExpectedRevisionNotVerified => "Use --revision-from-ci inside the CI job",
+        Reason::RunFailed => "Fix the tool error, run the tool again and import the new report",
+        Reason::CoverageIncomplete => {
+            "Check what the tool skipped or did not confirm, then run it again or state what you know when importing"
+        }
+        Reason::RevisionUnknown => "Import the report again with --revision",
+        Reason::WrongRevision => "Run the tool on the expected revision and import that report",
+        Reason::ObservedTimeUnknown => {
+            "Import the report again with --observed-at and the time the tool ran"
+        }
+        Reason::Stale => "Run the tool again and import the new report",
+        Reason::RequiredCategoryMissing => "Run a tool for this category and import its report",
+        Reason::ToolMissing => {
+            "Run the tool that the baseline used and import its report, or choose a new baseline"
+        }
+        Reason::ReportsDisagree => {
+            "Compare the reports. If they cover different parts, import each one with its own --scope"
+        }
+        Reason::RulesetChanged => {
+            "Review the new results, then choose a new baseline made with the same rules"
+        }
+        Reason::RulesetUnknown => "Import the reports with --ruleset so they can be compared",
+        Reason::ExpectedUnitMissing => {
+            "Import a report for this scope, or exclude it with a reason in scope set"
+        }
+        Reason::ExpectedUnitIncomplete => {
+            "Run the tool again for this scope until it finishes without gaps, then import the report"
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChangedFinding {
     pub change: Change,

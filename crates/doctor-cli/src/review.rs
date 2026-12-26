@@ -6,7 +6,7 @@ use doctor_core::{
     release::{
         describe_coverage, describe_missing, describe_open_units, describe_policy, describe_scope,
     },
-    review::{Change, ExpectedRevision, GateReason, Verdict},
+    review::{Change, ExpectedRevision, GateReason, Verdict, next_action},
     schema::SCHEMA_VERSION,
     store::NewDecision,
 };
@@ -251,6 +251,15 @@ pub fn gate(args: &Args) -> Result<Outcome, Failure> {
         let mut value = json!(report);
         value["schema_version"] = SCHEMA_VERSION.into();
         value["evaluation"] = json!(evaluation);
+        for (list, reasons) in [
+            ("violations", &report.violations),
+            ("gaps", &report.gaps),
+            ("notes", &report.notes),
+        ] {
+            for (index, reason) in reasons.iter().enumerate() {
+                value[list][index]["next_action"] = next_action(reason.code).into();
+            }
+        }
         Outcome::json(&value)?
     } else {
         let source = match report.expected_revision_source {
@@ -316,5 +325,6 @@ fn describe_reasons(text: &mut String, title: &str, reasons: &[GateReason]) {
             label(&reason.code),
             subject.join(", ")
         );
+        let _ = writeln!(text, "    Next: {}", next_action(reason.code));
     }
 }

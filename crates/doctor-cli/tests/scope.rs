@@ -418,3 +418,49 @@ fn a_failed_later_run_leaves_the_completed_one_with_its_age() {
     assert_eq!(runs.len(), 2);
     assert!(runs.contains(&before));
 }
+
+#[test]
+fn text_and_json_give_the_same_next_action() {
+    let desk = Desk::new();
+    desk.declare(&SOURCE, &[]);
+    desk.import(&WEB);
+    let snapshot = desk.json(&["snapshot"])["snapshot"]["id"].clone();
+    let baseline = ["baseline", "--snapshot", snapshot.as_str().unwrap()];
+    assert!(desk.run(&baseline).status.success());
+    desk.import(&Report {
+        success: false,
+        ..API
+    });
+    desk.import(&Report {
+        hours_old: 48,
+        scope: "worker",
+        ..WEB
+    });
+    let words = desk.gate_words();
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let words = [&words[..], &["--require", "secrets", "--enforce"]].concat();
+    let shown = desk.text(&words);
+    let report = desk.json(&words);
+    let gaps = report["gaps"].as_array().unwrap();
+    for code in [
+        "EXPECTED_UNIT_INCOMPLETE",
+        "RUN_FAILED",
+        "STALE",
+        "REQUIRED_CATEGORY_MISSING",
+        "EVIDENCE_NOT_VERIFIED",
+        "EXPECTED_REVISION_NOT_VERIFIED",
+    ] {
+        let gap = gaps.iter().find(|gap| gap["code"] == code);
+        let action = gap.unwrap_or_else(|| panic!("{code}"))["next_action"].as_str();
+        let action = action.unwrap_or_else(|| panic!("{code} has no next action"));
+        assert!(
+            shown.contains(&format!("Next: {action}")),
+            "{code}: {shown}"
+        );
+    }
+    let id = report["evaluation"].as_str().unwrap();
+    let passport = ["passport", "--release", "v1", "--environment", "production"];
+    let passport = desk.json(&[&passport[..], &["--evaluation", id]].concat());
+    let kept = &passport["projects"][0]["decision"]["gaps"][0];
+    assert!(kept.get("next_action").is_none());
+}
