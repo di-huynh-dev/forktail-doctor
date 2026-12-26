@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use doctor_core::{
     Error, Result,
+    context::ProjectContext,
     evidence::{Counts, Evidence},
     model::{Category, Decision, Disposition, Finding, FindingId, Origin, Revision, RunId},
     plan::plan,
@@ -301,6 +302,24 @@ fn describe(
     })
 }
 
+fn context_of(latest: &[Evidence], scans: &[ScanRecord]) -> ProjectContext {
+    let mut context = ProjectContext::default();
+    if let Some(scan) = scans.first() {
+        context.exposed_servers = scan.context.exposed_servers.clone();
+    }
+    for run in latest {
+        let id = Some(&run.run().id);
+        let made = |scan: &&ScanRecord| scan.checks.iter().any(|check| check.run_id.as_ref() == id);
+        let Some(scan) = scans.iter().find(made) else {
+            continue;
+        };
+        let ids = run.findings().iter().map(|finding| &finding.id);
+        let public = ids.filter(|id| scan.context.public_keys.contains(id));
+        context.public_keys.extend(public.cloned());
+    }
+    context
+}
+
 pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
     let project = store
         .projects()?
@@ -372,7 +391,7 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
         "has_uncommitted_changes": newest_scan.and_then(|scan| scan.has_changes),
         "summary": summary,
         "set_aside": findings.len() - open.len(),
-        "steps": plan(open.iter().copied()),
+        "steps": plan(open.iter().copied(), &context_of(&latest, &scans)),
         "coverage": coverage(&latest, newest_scan, now),
         "history": past.events,
         "history_is_shortened": is_shortened,

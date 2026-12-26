@@ -52,6 +52,8 @@ forktail-doctor scan --project . --rules my-semgrep-rules --format json
 | Secrets | Gitleaks 8.19 or later | No |
 | Source security | Semgrep | Only to download its default rules. `--rules` uses your own rules offline |
 
+Without `--online`, `scan` in a terminal shows what would be sent and asks before it sends anything. Scripts and `--format json` are never asked, and `--offline` turns the question off. When dependencies were not scanned, the result starts with that.
+
 Forktail Doctor does not install these tools. A tool that is missing, fails or runs longer than `--timeout` seconds (600 by default) is listed under Coverage and never counts as a passed check.
 
 What happens to your project:
@@ -76,7 +78,11 @@ The page is only for reading. To record a decision, copy the command that an iss
 
 Workspaces, other lockfiles, containers and infrastructure files are not scanned yet. Lockfiles that are not supported are listed as gaps.
 
-The first steps are ordered by severity, with packages used only for development later. A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. `bun audit` does not, so the version comes from the affected range. When the range only names the last affected version, the step asks for a later one. Check that it exists.
+The first steps are ordered by severity, with packages used only for development later. Vite and webpack-dev-server keep their full priority when a config file, or a Vite script in `package.json`, opens the development server to the network. Only a fixed value such as `host: true` is recognised.
+
+A Firebase web API key or a web push public key is shown as a public key to check, not as a secret to revoke. It is recognised by the name of its variable and the form of its value, and it still counts as a result.
+
+A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. `bun audit` does not, so the version comes from the affected range. When the range only names the last affected version, the step asks for a later one. Check that it exists.
 
 Findings with an accepted risk or a false positive decision are counted separately and return when they become more severe.
 

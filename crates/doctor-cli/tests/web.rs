@@ -6,6 +6,12 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+use doctor_core::{
+    context::{ExposedServer, ProjectContext},
+    model::Category,
+    scan::{ScanCheck, ScanRecord, ScanState},
+    store::Store,
+};
 use serde_json::{Value, json};
 
 const MARKER: &str = "<img src=x onerror=alert(1)>";
@@ -288,6 +294,67 @@ fn parts_that_a_scan_could_not_check_stay_visible() {
         .map(|row| row["state"].clone())
         .collect();
     assert_eq!(states, ["not_scanned", "checked"]);
+}
+
+#[test]
+fn what_a_scan_learned_about_the_project_shapes_the_steps() {
+    let desk = Desk::new();
+    let path = desk.path("secrets.sarif");
+    let import = |rule: &str, time: &str| {
+        let report = json!({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Keys"}},
+            "results": [{"ruleId": rule, "message": {"text": "Synthetic"}, "partialFingerprints": {"place": "a"},
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": ".env"}}}]}]}]});
+        fs::write(&path, report.to_string()).unwrap();
+        let path = path.to_str().unwrap();
+        desk.run(&[
+            "import",
+            "--format",
+            "sarif",
+            "--input",
+            path,
+            "--category",
+            "secrets",
+            "--observed-at",
+            time,
+            "--output",
+            "json",
+        ])
+    };
+    import("key", "2026-01-01T00:00:00Z");
+    let mut store = Store::open(&desk.path("data")).unwrap();
+    let project = store.projects().unwrap().remove(0);
+    let run_id = store.latest_runs(&project.id).unwrap().remove(0);
+    let run = store.load_run(&project.id, &run_id).unwrap();
+    let check = ScanCheck {
+        category: Category::Secrets,
+        tool: Some("Keys".into()),
+        scope: "project".into(),
+        state: ScanState::Checked,
+        detail: None,
+        checked: None,
+        skipped: None,
+        run_id: Some(run_id),
+    };
+    let scan = ScanRecord {
+        scanned_at: "2026-01-01T00:00:00Z".parse().unwrap(),
+        revision: None,
+        has_changes: None,
+        checks: vec![check],
+        context: ProjectContext {
+            exposed_servers: vec![ExposedServer {
+                package: "vite".into(),
+                place: "vite.config.ts:1".into(),
+            }],
+            public_keys: vec![run.findings()[0].id.clone()],
+        },
+    };
+    store.save_scan(&project, &scan).unwrap();
+    drop(store);
+    let server = desk.serve();
+    assert_eq!(server.report()["steps"][0]["kind"], "check_public_key");
+
+    import("key", "2026-01-02T00:00:00Z");
+    assert_eq!(server.report()["steps"][0]["kind"], "remove_secret");
 }
 
 #[test]

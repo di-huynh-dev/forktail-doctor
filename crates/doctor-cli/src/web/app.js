@@ -151,6 +151,8 @@ function headline(counts) {
 function outlook(report) {
   const counts = report.summary.dependencies;
   const updates = report.steps.filter((step) => step.target);
+  if (!counts && whyEmpty(report, "dependencies"))
+    return "Dependencies were not scanned, so known issues in your packages are missing here.";
   if (!counts || !updates.length) return null;
   const settled = updates.reduce(
     (sum, step) => sum + step.findings.length - step.without_target,
@@ -287,6 +289,8 @@ function stepTitle(step) {
       : "Replace or review " + name;
   if (step.kind === "remove_secret")
     return "Revoke and remove the secret found by " + step.subject;
+  if (step.kind === "check_public_key")
+    return "Check the public key found by " + step.subject;
   return "Review the code found by " + step.subject;
 }
 
@@ -305,6 +309,12 @@ function stepFacts(step) {
     facts.push("brought in by " + step.brought_in_by);
   if (step.target?.is_major) facts.push("may contain breaking changes");
   const lines = [facts.join(", ")];
+  if (step.exposed_at)
+    lines.push(step.exposed_at + " opens the development server to the network");
+  if (step.kind === "check_public_key")
+    lines.push(
+      "Web pages give this kind of key to every visitor, so it need not be revoked. Limit what an API key may do at its provider",
+    );
   if (step.advisories.length) lines.push(shortList(step.advisories));
   if (step.places.length) lines.push(shortList(step.places));
   if (!step.target && step.kind === "update_package")
@@ -773,7 +783,17 @@ function showDetails(finding) {
     ["Installed", finding.installed],
     ["Affected", finding.affected],
     ["Fixed in", finding.fixes.join(", ")],
-    ["Next step", known && finding.package && stepTitle(known)],
+    [
+      "Next step",
+      known &&
+        (finding.package || known.kind === "check_public_key") &&
+        stepTitle(known),
+    ],
+    [
+      "Exposure",
+      known?.exposed_at &&
+        known.exposed_at + " opens the development server to the network",
+    ],
     ["Use", finding.package && USE[finding.use]],
     ["Brought in by", finding.brought_in_by !== finding.package && finding.brought_in_by],
     ["Place", finding.place && make("code", { text: finding.place })],

@@ -36,11 +36,13 @@ Web app
              on this computer, at an address that changes every time. Stop it with Ctrl+C
 
 Scan
-  scan       [--online] [--rules PATH] [--all] [--timeout SECONDS] [--format text|json]
+  scan       [--online | --offline] [--rules PATH] [--all] [--timeout SECONDS]
+             [--format text|json]
              Runs the security tools installed on this computer, keeps their results and
              says what to do first. Uses yarn audit, bun audit, Gitleaks and Semgrep.
              --online sends package names and versions to the npm registry and downloads
-             Semgrep rules. --rules uses your own Semgrep rules
+             Semgrep rules. Without it, a terminal asks first. --offline never asks.
+             --rules uses your own Semgrep rules
 
 Reports
   inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json|html]
@@ -129,7 +131,7 @@ const COMMANDS: &[Entry] = &[
         name: "scan",
         run: scan::scan,
         options: &["--project", "--rules", "--timeout", "--format"],
-        switches: &["--online", "--all"],
+        switches: &["--online", "--offline", "--all"],
     },
     Entry {
         name: "web",

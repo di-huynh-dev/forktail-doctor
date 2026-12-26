@@ -40,6 +40,7 @@ mod tests {
 
     use super::*;
     use crate::{
+        context::{ExposedServer, ProjectContext},
         model::Category,
         scan::{ScanCheck, ScanState},
     };
@@ -64,6 +65,13 @@ mod tests {
                 skipped: None,
                 run_id: None,
             }],
+            context: ProjectContext {
+                exposed_servers: vec![ExposedServer {
+                    package: "vite".into(),
+                    place: "vite.config.ts:1".into(),
+                }],
+                public_keys: Vec::new(),
+            },
         };
         for day in [1, 3, 2] {
             store.save_scan(&project, &scan(day)).unwrap();
@@ -79,5 +87,12 @@ mod tests {
         assert_eq!(kept(&store), [scan(3)]);
         assert_eq!(store.delete_history(&project.id, None).unwrap().scans, 1);
         assert!(kept(&store).is_empty());
+    }
+
+    #[test]
+    fn a_record_from_before_the_context_can_still_be_read() {
+        let old = r#"{"scanned_at":"2026-01-01T00:00:00Z","revision":null,"has_changes":null,"checks":[]}"#;
+        let record: ScanRecord = serde_json::from_str(old).unwrap();
+        assert_eq!(record.context, ProjectContext::default());
     }
 }

@@ -16,6 +16,7 @@ use crate::{output::Failure, tools::Toolbox};
 
 const PREFIX: &str = "scan-";
 const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_READ_BYTES: u64 = 1024 * 1024;
 const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const SKIPPED_FOLDERS: [&str; 3] = [".git", "node_modules", "target"];
 const GIT: [&str; 4] = [
@@ -73,6 +74,18 @@ impl Snapshot {
 
     pub fn path(&self, name: &str) -> PathBuf {
         self.folder.path().join(name)
+    }
+
+    pub fn text(&self, file: &Path) -> Option<String> {
+        let path = self.source().join(file);
+        let is_known = self
+            .files
+            .binary_search_by(|known| known.as_path().cmp(file));
+        let size = fs::metadata(&path).ok()?.len();
+        (is_known.is_ok() && size <= MAX_READ_BYTES)
+            .then(|| fs::read(path).ok())
+            .flatten()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 
     pub fn add_rules(&self, rules: &Path) -> Result<(), Failure> {

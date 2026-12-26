@@ -2,6 +2,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    context::ProjectContext,
     evidence::Evidence,
     model::{Category, Completeness, Revision, RunId, RunStatus},
 };
@@ -50,4 +51,6 @@ pub struct ScanRecord {
     pub revision: Option<Revision>,
     pub has_changes: Option<bool>,
     pub checks: Vec<ScanCheck>,
+    #[serde(default)]
+    pub context: ProjectContext,
 }

@@ -1,9 +1,13 @@
-use std::{cmp::Reverse, collections::BTreeMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashSet},
+};
 
 use semver::Version;
 use serde::Serialize;
 
 use crate::{
+    context::ProjectContext,
     model::{Category, DependencyUse, Finding, FindingId, Severity},
     text::SafeText,
     yarn_lock::is_in_range,
@@ -16,6 +20,7 @@ pub enum StepKind {
     UpdatePackage,
     RemoveSecret,
     ReviewResult,
+    CheckPublicKey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -44,6 +49,7 @@ pub struct Step {
     pub subject: String,
     pub installed: Option<String>,
     pub brought_in_by: Option<String>,
+    pub exposed_at: Option<String>,
     pub target: Option<Target>,
     pub without_target: usize,
     pub advisories: Vec<String>,
@@ -53,7 +59,11 @@ pub struct Step {
 
 type Group<'a> = (StepKind, String, Option<&'a str>, Option<&'a str>);
 
-pub fn plan<'a>(findings: impl IntoIterator<Item = &'a Finding>) -> Vec<Step> {
+pub fn plan<'a>(
+    findings: impl IntoIterator<Item = &'a Finding>,
+    context: &ProjectContext,
+) -> Vec<Step> {
+    let public_keys: HashSet<_> = context.public_keys.iter().collect();
     let mut groups: BTreeMap<Group<'_>, Vec<&Finding>> = BTreeMap::new();
     for finding in findings {
         let text = |value: &'a Option<SafeText>| value.as_ref().map(SafeText::as_str);
@@ -65,7 +75,11 @@ pub fn plan<'a>(findings: impl IntoIterator<Item = &'a Finding>) -> Vec<Step> {
                 text(&finding.brought_in_by),
             ),
             (Category::Secrets, _) => (
-                StepKind::RemoveSecret,
+                if public_keys.contains(&finding.id) {
+                    StepKind::CheckPublicKey
+                } else {
+                    StepKind::RemoveSecret
+                },
                 finding.rule_id.to_string(),
                 None,
                 None,
@@ -81,12 +95,13 @@ pub fn plan<'a>(findings: impl IntoIterator<Item = &'a Finding>) -> Vec<Step> {
     }
     let mut steps: Vec<_> = groups
         .into_iter()
-        .map(|(key, group)| step(key, group))
+        .map(|(key, group)| step(key, group, context))
         .collect();
     steps.sort_by_cached_key(|step| {
         (
             step_rank(step),
             step.severity,
+            step.exposed_at.is_none(),
             Reverse(step.findings.len()),
             step.subject.clone(),
         )
@@ -99,7 +114,15 @@ fn package_name(component: &str) -> String {
     name.replacen("%40", "@", 1)
 }
 
-fn step((kind, subject, installed, brought_in_by): Group<'_>, mut group: Vec<&Finding>) -> Step {
+fn step(
+    (kind, subject, installed, brought_in_by): Group<'_>,
+    mut group: Vec<&Finding>,
+    context: &ProjectContext,
+) -> Step {
+    let mut servers = context.exposed_servers.iter();
+    let exposed_at = servers
+        .find(|server| kind == StepKind::UpdatePackage && server.package == subject)
+        .map(|server| server.place.clone());
     group.sort_by_key(|finding| (finding.severity, !is_error(level(finding))));
     let mut advisories: Vec<String> = Vec::new();
     let mut places = Vec::new();
@@ -133,6 +156,7 @@ fn step((kind, subject, installed, brought_in_by): Group<'_>, mut group: Vec<&Fi
         subject,
         installed: installed.map(str::to_string),
         brought_in_by: brought_in_by.map(str::to_string),
+        exposed_at,
         target,
         without_target,
         advisories,
@@ -144,6 +168,7 @@ fn step((kind, subject, installed, brought_in_by): Group<'_>, mut group: Vec<&Fi
 fn step_rank(step: &Step) -> u8 {
     let base = match (step.kind, step.severity) {
         (StepKind::RemoveSecret, _) => 1,
+        (StepKind::CheckPublicKey, _) => 3,
         (_, Severity::Critical) => 0,
         (_, Severity::High) => 1,
         (_, Severity::Medium) => 2,
@@ -151,7 +176,8 @@ fn step_rank(step: &Step) -> u8 {
         (_, Severity::Low | Severity::Unknown) => 3,
         (_, Severity::Info) => 4,
     };
-    base + 2 * u8::from(step.dependency_use == DependencyUse::Development)
+    let is_later = step.dependency_use == DependencyUse::Development && step.exposed_at.is_none();
+    base + 2 * u8::from(is_later)
 }
 
 fn level(finding: &Finding) -> Option<&str> {
@@ -279,7 +305,10 @@ fn find_target(installed: Option<&str>, group: &[&Finding]) -> (Option<Target>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{FindingKey, KeyStrength};
+    use crate::{
+        context::ExposedServer,
+        model::{FindingKey, KeyStrength},
+    };
 
     struct Issue<'a> {
         id: u32,
@@ -318,7 +347,7 @@ mod tests {
 
     fn target(issues: &[Issue<'_>]) -> (Option<String>, usize) {
         let findings: Vec<_> = issues.iter().map(|issue| finding("left", issue)).collect();
-        let steps = plan(&findings);
+        let steps = plan(&findings, &ProjectContext::default());
         assert_eq!(steps.len(), 1);
         let version = steps[0].target.as_ref().map(|target| {
             let later_than = target.later_than.as_ref();
@@ -408,14 +437,21 @@ mod tests {
         };
         for (installed, is_major) in [(Some("1.0.0"), Some(true)), (None, None)] {
             let findings = [finding("left", &ranged(installed))];
-            let step = plan(&findings).remove(0);
+            let step = plan(&findings, &ProjectContext::default()).remove(0);
             let target = step.target.unwrap();
             assert_eq!(target.version.as_deref(), Some("2.0.0"));
             assert_eq!(target.source, TargetSource::OutsideAffectedRange);
             assert_eq!(target.is_major, is_major);
         }
         let findings = [finding("left", &ranged(Some("not-a-version")))];
-        assert_eq!(plan(&findings)[0].target.as_ref().unwrap().is_major, None);
+        assert_eq!(
+            plan(&findings, &ProjectContext::default())[0]
+                .target
+                .as_ref()
+                .unwrap()
+                .is_major,
+            None
+        );
     }
 
     #[test]
@@ -429,7 +465,7 @@ mod tests {
             finding
         };
         let findings = [code("a", "level warning"), code("b", "level error")];
-        let steps = plan(&findings);
+        let steps = plan(&findings, &ProjectContext::default());
         let subjects: Vec<_> = steps.iter().map(|step| step.subject.as_str()).collect();
         assert_eq!(subjects, ["b", "a"]);
         assert_eq!(steps[0].kind, StepKind::ReviewResult);
@@ -451,7 +487,59 @@ mod tests {
                 &of(Severity::Critical, DependencyUse::Runtime),
             ),
         ];
-        let subjects: Vec<_> = plan(&findings).into_iter().map(|s| s.subject).collect();
-        assert_eq!(subjects, ["@a/worst", "high", "tool", "low"]);
+        let subjects = |context: &ProjectContext| -> Vec<_> {
+            let steps = plan(&findings, context).into_iter();
+            steps.map(|step| (step.subject, step.exposed_at)).collect()
+        };
+        let hidden = |name: &str| (name.to_string(), None);
+        assert_eq!(
+            subjects(&ProjectContext::default()),
+            ["@a/worst", "high", "tool", "low"].map(hidden)
+        );
+        let context = ProjectContext {
+            exposed_servers: vec![ExposedServer {
+                package: "tool".into(),
+                place: "tool.config.js:4".into(),
+            }],
+            ..ProjectContext::default()
+        };
+        let open = ("tool".to_string(), Some("tool.config.js:4".to_string()));
+        assert_eq!(
+            subjects(&context),
+            [open, hidden("@a/worst"), hidden("high"), hidden("low")]
+        );
+    }
+
+    #[test]
+    fn a_public_key_is_checked_last_and_never_called_a_secret() {
+        let secret = |id| {
+            let mut finding = finding("key", &Issue { id, ..ISSUE });
+            finding.category = Category::Secrets;
+            finding.severity = Severity::Unknown;
+            finding.rule_id = SafeText::new("api-key");
+            finding
+        };
+        let findings = [
+            secret(1),
+            secret(2),
+            finding("left", &Issue { id: 3, ..ISSUE }),
+        ];
+        let context = ProjectContext {
+            public_keys: vec![findings[0].id.clone()],
+            ..ProjectContext::default()
+        };
+        let steps = plan(&findings, &context);
+        let shown: Vec<_> = steps
+            .iter()
+            .map(|step| (step.kind, step.findings.as_slice()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (StepKind::UpdatePackage, &[findings[2].id.clone()][..]),
+                (StepKind::RemoveSecret, &[findings[1].id.clone()]),
+                (StepKind::CheckPublicKey, &[findings[0].id.clone()]),
+            ]
+        );
     }
 }

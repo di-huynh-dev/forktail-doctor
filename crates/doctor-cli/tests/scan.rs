@@ -623,3 +623,101 @@ fn a_decision_does_not_hide_a_finding_that_became_worse() {
     assert_eq!(code, Some(3));
     assert_eq!(report["set_aside"], 0);
 }
+
+#[test]
+fn a_scan_without_packages_says_so_before_anything_else() {
+    let desk = Desk::new();
+    desk.yarn_project();
+    let shown = desk.scan_text(&ALL, &[]);
+    assert!(
+        shown.starts_with("Dependencies were not scanned, so known issues in your packages are missing from this result."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("yarn audit sends 2 package names"),
+        "{shown}"
+    );
+    let shown = desk.scan_text(&ALL, &["--offline"]);
+    assert!(shown.starts_with("Dependencies were not"), "{shown}");
+    let shown = desk.scan_text(&ALL, &["--online"]);
+    assert!(shown.starts_with("Security summary"), "{shown}");
+    let output = desk
+        .command(&ALL, &["scan", "--online", "--offline"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+}
+
+#[test]
+fn a_development_server_open_to_the_network_comes_first() {
+    let desk = Desk::new();
+    desk.yarn_project();
+    let found = [
+        ("left", 1, "critical", "1"),
+        ("left", 2, "critical", "1"),
+        ("vite", 3, "critical", "2"),
+    ];
+    let lock = fs::read_to_string(desk.path("app").join("yarn.lock")).unwrap();
+    desk.write("yarn.lock", &lock.replace("right", "vite"));
+    desk.write(
+        "package.json",
+        r#"{"dependencies": {"left": "^1.0.0"}, "devDependencies": {"vite": "^2.0.0"}}"#,
+    );
+    desk.answer("yarn", &yarn(&found), 16);
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(report["steps"][0]["subject"], "left");
+    assert_eq!(report["steps"][0]["exposed_at"], Value::Null);
+
+    desk.write(
+        "vite.config.ts",
+        "export default {\n  server: { host: true },\n};\n",
+    );
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    let first = &report["steps"][0];
+    assert_eq!(first["subject"], "vite");
+    assert_eq!(first["dependency_use"], "development");
+    assert_eq!(first["exposed_at"], "vite.config.ts:2");
+    let shown = desk.scan_text(&ALL, &["--online"]);
+    assert!(
+        shown.contains("vite.config.ts:2 opens the development server to the network"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_key_that_every_visitor_gets_is_not_called_a_secret() {
+    let desk = Desk::new();
+    let key = format!("AIza{}", "x".repeat(35));
+    desk.write("web.env", &format!("A=1\n\nVITE_FIREBASE_API_KEY={key}\n"));
+    desk.write("server.env", &format!("A=1\n\nSERVER_API_KEY={key}\n"));
+    let found = [("api-key", "web.env"), ("api-key", "server.env")];
+    desk.answer("gitleaks", &sarif("gitleaks", &found, false), 0);
+    let (_, report) = desk.scan(&ALL, &[]);
+    let steps = report["steps"].as_array().unwrap();
+    let shown: Vec<_> = steps
+        .iter()
+        .map(|step| (step["kind"].as_str().unwrap(), step["places"].clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("remove_secret", json!(["server.env:3"])),
+            ("check_public_key", json!(["web.env:3"])),
+        ]
+    );
+    assert_eq!(report["summary"]["secrets"]["unknown"], 2);
+    let shown = desk.scan_text(&ALL, &[]);
+    assert!(
+        shown.contains("Check the public key found by api-key"),
+        "{shown}"
+    );
+    assert!(!report.to_string().contains(&key) && !shown.contains(&key));
+    for entry in fs::read_dir(desk.path("data")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            let bytes = fs::read(&path).unwrap();
+            let is_kept = bytes.windows(key.len()).any(|part| part == key.as_bytes());
+            assert!(!is_kept, "{}", path.display());
+        }
+    }
+}

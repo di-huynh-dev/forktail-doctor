@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     fmt::Write,
+    io::{self, BufRead, IsTerminal},
     ops::RangeInclusive,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -9,6 +10,7 @@ use std::{
 };
 
 use doctor_core::{
+    context::{ProjectContext, exposed_server, is_public_key},
     evidence::{Counts, Evidence},
     import::{DEFAULT_SCOPE, ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
@@ -42,6 +44,8 @@ pub const SCANNED: [Category; 3] = [
     Category::Secrets,
 ];
 const NOT_COVERED: [Category; 2] = [Category::Infrastructure, Category::Container];
+const NO_PACKAGES_NOTE: &str =
+    "Dependencies were not scanned, so known issues in your packages are missing from this result.";
 const LIMITS_NOTE: &str = "This does not show that the project is free of problems.";
 
 struct Tool {
@@ -117,6 +121,7 @@ struct Job {
 struct Work {
     jobs: Vec<Job>,
     checks: Vec<Check>,
+    offers: Vec<String>,
 }
 
 fn without_run(
@@ -219,11 +224,13 @@ impl Work {
                 continue;
             };
             if !is_online {
-                let detail = format!(
-                    "{} sends {} package names and their versions to the npm registry. Add --online to allow it",
+                let offer = format!(
+                    "{} sends {} package names and their versions to the npm registry, which answers with their known issues",
                     tool.name, request.names
                 );
+                let detail = format!("{offer}. Your source is not sent. Add --online to allow it");
                 self.add(tool, &scope, State::NotScanned, detail);
+                self.offers.push(offer);
                 continue;
             }
             let number = self.jobs.len();
@@ -281,6 +288,73 @@ impl Work {
                 lockfile: None,
             }),
         }
+    }
+}
+
+fn prepare(
+    snapshot: &Snapshot,
+    project: &Path,
+    toolbox: &Toolbox,
+    has_rules: bool,
+    is_online: bool,
+) -> Work {
+    let mut work = Work::default();
+    work.add_dependencies(snapshot, project, toolbox, is_online);
+    let has_semgrep = toolbox.find(SEMGREP.program).is_some() && !snapshot.files.is_empty();
+    if has_semgrep && !has_rules && !is_online {
+        work.offers
+            .push("Semgrep downloads its default rules to check your source".into());
+    }
+    work.add_source_tool(
+        &SEMGREP,
+        snapshot,
+        toolbox,
+        semgrep_arguments(has_rules, is_online),
+    );
+    work.add_source_tool(&GITLEAKS, snapshot, toolbox, Ok(gitleaks_arguments()));
+    work
+}
+
+fn ask(offers: &[String], mut input: impl BufRead, mut output: impl io::Write) -> bool {
+    let mut question = String::from("Some checks need the internet:\n");
+    for offer in offers {
+        let _ = writeln!(question, "  {offer}");
+    }
+    question.push_str("Your source is not sent. Allow this for this scan? [y/N] ");
+    let mut answer = String::new();
+    let is_asked = output.write_all(question.as_bytes()).is_ok() && output.flush().is_ok();
+    is_asked
+        && input.read_line(&mut answer).is_ok()
+        && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+fn is_seen_by_a_person() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal() && io::stderr().is_terminal()
+}
+
+fn read_context(snapshot: &Snapshot, runs: &[Evidence]) -> ProjectContext {
+    let servers = snapshot.files.iter().filter_map(|file| {
+        let name = file.file_name()?.to_str()?;
+        let is_config = name == "package.json" || name.contains(".config.");
+        let text = is_config.then(|| snapshot.text(file)).flatten()?;
+        let parts: Vec<_> = file.iter().map(|part| part.to_string_lossy()).collect();
+        exposed_server(&parts.join("/"), &text)
+    });
+    let secrets = runs
+        .iter()
+        .flat_map(Evidence::findings)
+        .filter(|finding| finding.category == Category::Secrets);
+    let keys = secrets.filter(|finding| {
+        let line = finding.location.as_ref().and_then(|location| {
+            let text = snapshot.text(Path::new(location.path.as_str()))?;
+            let index = usize::try_from(location.line?).ok()?.checked_sub(1)?;
+            text.lines().nth(index).map(is_public_key)
+        });
+        line == Some(true)
+    });
+    ProjectContext {
+        exposed_servers: servers.collect(),
+        public_keys: keys.map(|finding| finding.id.clone()).collect(),
     }
 }
 
@@ -567,7 +641,22 @@ impl Report {
     }
 
     fn text(&self, shows_all: bool) -> String {
-        let mut text = String::from("Security summary\n");
+        let mut text = String::new();
+        let missing = self.checks.iter().filter(|check| {
+            check.category == Category::Dependencies
+                && matches!(check.state, State::NotScanned | State::Failed)
+        });
+        for (index, check) in missing.enumerate() {
+            if index == 0 {
+                let _ = writeln!(text, "{NO_PACKAGES_NOTE}");
+            }
+            let detail = check.detail.as_deref().unwrap_or_default();
+            let _ = writeln!(text, "  {}: {detail}", check.scope);
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str("Security summary\n");
         if let Some(revision) = &self.revision {
             let changes = match self.has_changes {
                 Some(false) => "",
@@ -708,6 +797,9 @@ fn title(step: &Step) -> String {
         (StepKind::RemoveSecret, _) => {
             format!("Revoke and remove the secret found by {subject}")
         }
+        (StepKind::CheckPublicKey, _) => {
+            format!("Check the public key found by {subject}")
+        }
         _ => format!("Review the code found by {subject}"),
     }
 }
@@ -745,6 +837,17 @@ fn details(step: &Step) -> Vec<String> {
         count => format!("{count} results"),
     });
     lines.push(facts.join(", "));
+    if let Some(place) = &step.exposed_at {
+        lines.push(format!(
+            "{place} opens the development server to the network"
+        ));
+    }
+    if step.kind == StepKind::CheckPublicKey {
+        lines.push(
+            "Web pages give this kind of key to every visitor, so it need not be revoked. Limit what an API key may do at its provider"
+                .into(),
+        );
+    }
     if !step.advisories.is_empty() {
         lines.push(first_of(&step.advisories, SHOWN_PLACES));
     }
@@ -769,7 +872,12 @@ fn details(step: &Step) -> Vec<String> {
 
 pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     let as_json = wants_json(args, "--format")?;
-    let is_online = args.has("--online");
+    let (is_online, is_offline) = (args.has("--online"), args.has("--offline"));
+    if is_online && is_offline {
+        return Err(Failure::usage(
+            "--online and --offline cannot be used together".into(),
+        ));
+    }
     let rules = args.path("--rules")?;
     let seconds: u64 = args
         .parsed("--timeout", "a whole number of seconds")?
@@ -787,15 +895,11 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     if let Some(rules) = &rules {
         snapshot.add_rules(rules)?;
     }
-    let mut work = Work::default();
-    work.add_dependencies(&snapshot, &root, &toolbox, is_online);
-    work.add_source_tool(
-        &SEMGREP,
-        &snapshot,
-        &toolbox,
-        semgrep_arguments(rules.is_some(), is_online),
-    );
-    work.add_source_tool(&GITLEAKS, &snapshot, &toolbox, Ok(gitleaks_arguments()));
+    let mut work = prepare(&snapshot, &root, &toolbox, rules.is_some(), is_online);
+    let may_ask = !work.offers.is_empty() && !is_offline && !as_json && is_seen_by_a_person();
+    if may_ask && ask(&work.offers, io::stdin().lock(), io::stderr()) {
+        work = prepare(&snapshot, &root, &toolbox, rules.is_some(), true);
+    }
     if !as_json && !work.jobs.is_empty() {
         let names: Vec<_> = work.jobs.iter().map(|job| job.tool.name).collect();
         eprintln!("Running {}", names.join(", "));
@@ -810,6 +914,7 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     let seen = desk.store.reported_keys(&desk.project.id)?;
     let finished = run_jobs(work.jobs, &toolbox, limit);
     let results = keep_results(&mut desk, &snapshot, finished, limit)?;
+    let project_context = read_context(&snapshot, &results.runs);
     let decisions = desk.store.current_decisions(&desk.project.id)?;
     let open: Vec<_> = results
         .runs
@@ -845,6 +950,7 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
             revision: snapshot.revision.clone(),
             has_changes: snapshot.has_changes,
             checks: checks.clone(),
+            context: project_context.clone(),
         },
     )?;
     let summary = SCANNED
@@ -860,7 +966,7 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
         has_changes: snapshot.has_changes,
         summary,
         total: count(open.iter().copied()),
-        steps: plan(open.iter().copied()),
+        steps: plan(open.iter().copied(), &project_context),
         checks,
         changes: SCANNED
             .into_iter()
@@ -875,4 +981,31 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     };
     outcome.code = report.code();
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_clear_yes_allows_the_network() {
+        let offers = ["One thing is sent".to_string()];
+        for (answer, expected) in [
+            ("y\n", true),
+            (" YES \r\n", true),
+            ("\n", false),
+            ("", false),
+            ("n\n", false),
+            ("yes please\n", false),
+        ] {
+            let mut shown = Vec::new();
+            assert_eq!(
+                ask(&offers, answer.as_bytes(), &mut shown),
+                expected,
+                "{answer:?}"
+            );
+            let shown = String::from_utf8(shown).unwrap();
+            assert!(shown.contains("One thing is sent") && shown.ends_with("[y/N] "));
+        }
+    }
 }
