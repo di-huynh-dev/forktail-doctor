@@ -1,0 +1,1 @@
+{"type": "auditAdvisory", "data": {"resolution": {"id": 1, "path": "left", "dev": false}, "advisory": {"id": 1, "module_name": "left", "severity": "critical", "title": "Synthetic", "url": "https://github.com/advisories/GHSA-aaaa-bbbb-0001", "vulnerable_versions": "<2.0.0", "patched_versions": ">=2.0.0", "findings": [{"version": "1.0.0", "paths": ["left"]}]}}}

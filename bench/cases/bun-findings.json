@@ -1,0 +1,20 @@
+{
+  "left": [
+    {
+      "id": 1,
+      "title": "Synthetic",
+      "severity": "high",
+      "url": "https://github.com/advisories/GHSA-aaaa-bbbb-0001",
+      "vulnerable_versions": "<2.0.0"
+    }
+  ],
+  "right": [
+    {
+      "id": 2,
+      "title": "Synthetic",
+      "severity": "moderate",
+      "url": "https://github.com/advisories/GHSA-aaaa-bbbb-0002",
+      "vulnerable_versions": "<2.0.0"
+    }
+  ]
+}

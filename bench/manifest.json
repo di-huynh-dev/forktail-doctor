@@ -1,0 +1,394 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "import-sarif",
+      "family": "sarif",
+      "scorecard": "import_fidelity",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "positive",
+      "format": "sarif",
+      "input": "sarif-findings.sarif",
+      "options": [],
+      "expected": {
+        "findings": [
+          {
+            "rule": "shared-rule",
+            "severity": "critical",
+            "place": "src/a.ts:3",
+            "version": null
+          },
+          {
+            "rule": "shared-rule",
+            "severity": "medium",
+            "place": "src/b.ts:7",
+            "version": null
+          },
+          {
+            "rule": "no-score",
+            "severity": "unknown",
+            "place": "src/c.ts:1",
+            "version": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-cyclonedx",
+      "family": "cyclonedx",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "positive",
+      "format": "cyclonedx",
+      "input": "cyclonedx-findings.json",
+      "options": [],
+      "expected": {
+        "findings": [
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "high",
+            "place": "pkg:npm/left",
+            "version": "1.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-bun",
+      "family": "bun",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "positive",
+      "format": "bun-audit",
+      "input": "bun-findings.json",
+      "options": [],
+      "expected": {
+        "findings": [
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "high",
+            "place": "pkg:npm/left",
+            "version": null
+          },
+          {
+            "rule": "GHSA-aaaa-bbbb-0002",
+            "severity": "medium",
+            "place": "pkg:npm/right",
+            "version": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-bun-lockfile",
+      "family": "bun",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "positive",
+      "format": "bun-audit",
+      "input": "bun-findings.json",
+      "options": [
+        "--lockfile",
+        "yarn.lock"
+      ],
+      "expected": {
+        "findings": [
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "high",
+            "place": "pkg:npm/left",
+            "version": "1.0.0"
+          },
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "high",
+            "place": "pkg:npm/left",
+            "version": "1.5.0"
+          },
+          {
+            "rule": "GHSA-aaaa-bbbb-0002",
+            "severity": "medium",
+            "place": "pkg:npm/right",
+            "version": "1.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "import-yarn",
+      "family": "yarn",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "positive",
+      "format": "yarn-audit",
+      "input": "yarn-findings.jsonl",
+      "options": [
+        "--lockfile",
+        "yarn.lock"
+      ],
+      "expected": {
+        "findings": [
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "critical",
+            "place": "pkg:npm/left",
+            "version": "1.0.0"
+          },
+          {
+            "rule": "GHSA-aaaa-bbbb-0001",
+            "severity": "critical",
+            "place": "pkg:npm/left",
+            "version": "1.5.0"
+          },
+          {
+            "rule": "GHSA-aaaa-bbbb-0002",
+            "severity": "low",
+            "place": "pkg:npm/right",
+            "version": "1.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "benign-sarif",
+      "family": "sarif",
+      "scorecard": "import_fidelity",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "benign",
+      "format": "sarif",
+      "input": "sarif-empty.sarif",
+      "options": [],
+      "expected": {
+        "findings": []
+      }
+    },
+    {
+      "id": "benign-cyclonedx",
+      "family": "cyclonedx",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "cyclonedx",
+      "input": "cyclonedx-empty.json",
+      "options": [],
+      "expected": {
+        "findings": []
+      }
+    },
+    {
+      "id": "benign-bun-audit",
+      "family": "bun",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "bun-audit",
+      "input": "bun-empty.json",
+      "options": [],
+      "expected": {
+        "findings": []
+      }
+    },
+    {
+      "id": "benign-yarn-audit",
+      "family": "yarn",
+      "scorecard": "import_fidelity",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "yarn-audit",
+      "input": "yarn-empty.jsonl",
+      "options": [],
+      "expected": {
+        "findings": []
+      }
+    },
+    {
+      "id": "coverage-sarif-complete",
+      "family": "sarif",
+      "scorecard": "coverage_accounting",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "benign",
+      "format": "sarif",
+      "input": "sarif-empty.sarif",
+      "options": [],
+      "expected": {
+        "status": "complete"
+      }
+    },
+    {
+      "id": "coverage-sarif-unread",
+      "family": "sarif",
+      "scorecard": "coverage_accounting",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "sarif",
+      "input": "sarif-unread.sarif",
+      "options": [],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-sarif-failed",
+      "family": "sarif",
+      "scorecard": "coverage_accounting",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "sarif",
+      "input": "sarif-failed.sarif",
+      "options": [],
+      "expected": {
+        "status": "failed"
+      }
+    },
+    {
+      "id": "coverage-cyclonedx-complete",
+      "family": "cyclonedx",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "cyclonedx",
+      "input": "cyclonedx-empty.json",
+      "options": [
+        "--confirm-complete"
+      ],
+      "expected": {
+        "status": "complete"
+      }
+    },
+    {
+      "id": "coverage-cyclonedx-silent",
+      "family": "cyclonedx",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "cyclonedx",
+      "input": "cyclonedx-empty.json",
+      "options": [],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-cyclonedx-inventory",
+      "family": "cyclonedx",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "cyclonedx",
+      "input": "cyclonedx-inventory.json",
+      "options": [],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-bun-silent",
+      "family": "bun",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "bun-audit",
+      "input": "bun-empty.json",
+      "options": [],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-bun-stated",
+      "family": "bun",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "bun-audit",
+      "input": "bun-empty.json",
+      "options": [
+        "--skipped",
+        "0",
+        "--confirm-complete"
+      ],
+      "expected": {
+        "status": "complete"
+      }
+    },
+    {
+      "id": "coverage-yarn-complete",
+      "family": "yarn",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "benign",
+      "format": "yarn-audit",
+      "input": "yarn-empty.jsonl",
+      "options": [
+        "--lockfile",
+        "yarn.lock"
+      ],
+      "expected": {
+        "status": "complete"
+      }
+    },
+    {
+      "id": "coverage-yarn-no-lockfile",
+      "family": "yarn",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "yarn-audit",
+      "input": "yarn-empty.jsonl",
+      "options": [],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-yarn-groups",
+      "family": "yarn",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "yarn-audit",
+      "input": "yarn-groups.jsonl",
+      "options": [
+        "--lockfile",
+        "yarn.lock"
+      ],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-yarn-unfinished",
+      "family": "yarn",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "yarn-audit",
+      "input": "yarn-unfinished.jsonl",
+      "options": [],
+      "expected": {
+        "status": "refused"
+      }
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "accuracy": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    }
+  },
+  "coverage_accounting": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 9,
+      "numerator": 9,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 3,
+      "numerator": 3,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "import_fidelity": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 9,
+      "numerator": 9,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 3,
+      "numerator": 3,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "manifest_version": 1,
+  "reliability": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 16,
+      "numerator": 16,
+      "state": "measured",
+      "value": 1.0
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 5,
+      "numerator": 5,
+      "state": "measured",
+      "value": 1.0
+    }
+  },
+  "repeats": 3
+}

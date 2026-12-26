@@ -1,0 +1,57 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-06-01T00:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "acme-sbom",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "app",
+      "name": "app"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "left-1",
+      "name": "left",
+      "version": "1.0.0",
+      "purl": "pkg:npm/left@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "right-2",
+      "name": "right",
+      "version": "2.0.0",
+      "purl": "pkg:npm/right@2.0.0"
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "complete",
+      "assemblies": [
+        "left-1",
+        "right-2"
+      ]
+    }
+  ],
+  "vulnerabilities": [],
+  "dependencies": [
+    {
+      "ref": "app",
+      "dependsOn": [
+        "left-1",
+        "right-2"
+      ]
+    }
+  ]
+}
