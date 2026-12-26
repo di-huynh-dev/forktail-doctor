@@ -183,6 +183,7 @@ fn a_lockfile_is_refused_where_it_cannot_help() {
     let sarif = r#"{"version": "2.1.0", "runs": []}"#;
     fails("sarif", sarif, &["--lockfile", &lock], "--lockfile");
     fails("bun-audit", "{}", &["--manifest", &lock], "--lockfile");
+    fails("npm-audit", "{}", &["--lockfile", &lock], "yarn.lock");
     let signed = [
         "--lockfile",
         &lock,

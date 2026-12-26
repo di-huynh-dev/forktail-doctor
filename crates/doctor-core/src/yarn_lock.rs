@@ -10,6 +10,7 @@ use crate::{
     Error, Result,
     identity::{digest, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
+    installed::{Installed, Package},
     inventory::{Inventory, InventoryItem, InventorySummary},
     model::{DependencyUse, Relationship},
 };
@@ -25,17 +26,7 @@ const BAD_MANIFEST: Error =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YarnLock {
     inventory: Inventory,
-    digest: String,
-    packages: Vec<Package>,
-    by_name: BTreeMap<String, Vec<usize>>,
-    unchecked: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Package {
-    pub version: String,
-    pub dependency_use: DependencyUse,
-    pub brought_in_by: Option<Arc<str>>,
+    installed: Installed,
 }
 
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -185,14 +176,17 @@ impl YarnLock {
         };
         let unchecked = entries.iter().filter(|entry| entry.is_special()).count();
         Ok(Self {
+            installed: Installed {
+                digest: digest([lock.as_slice(), manifest.as_slice()]),
+                summary: Some(summary.clone()),
+                packages,
+                by_name,
+                unchecked: unchecked as u64,
+            },
             inventory: Inventory {
                 summary,
                 components,
             },
-            digest: digest([lock.as_slice(), manifest.as_slice()]),
-            packages,
-            by_name,
-            unchecked: unchecked as u64,
         })
     }
 
@@ -200,52 +194,16 @@ impl YarnLock {
         &self.inventory
     }
 
-    pub(crate) fn digest(&self) -> &str {
-        &self.digest
-    }
-
-    pub(crate) fn len(&self) -> u64 {
-        self.packages.len() as u64
-    }
-
-    pub(crate) fn unchecked(&self) -> u64 {
-        self.unchecked
-    }
-
-    pub(crate) fn installed(&self, name: &str) -> Vec<&Package> {
-        let mut found: Vec<_> = self
-            .by_name
-            .get(name)
-            .into_iter()
-            .flatten()
-            .map(|index| &self.packages[*index])
-            .collect();
-        found.sort_by(|a, b| a.version.cmp(&b.version));
-        found
+    pub fn into_installed(self) -> Installed {
+        self.installed
     }
 }
 
 impl Entry {
     fn name(&self) -> Option<String> {
         let (first, _) = split_pattern(self.patterns.first()?)?;
-        let valid = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
-        };
-        let valid_name = match first.strip_prefix('@') {
-            Some(scoped) => scoped
-                .split_once('/')
-                .is_some_and(|(scope, name)| valid(scope) && valid(name)),
-            None => valid(first),
-        };
-        (valid_name
-            && first.len() <= 214
-            && self
-                .patterns
-                .iter()
-                .all(|p| split_pattern(p).is_some_and(|(n, _)| n == first)))
-        .then(|| first.to_owned())
+        let is_same = |pattern: &String| split_pattern(pattern).is_some_and(|(n, _)| n == first);
+        (is_package_name(first) && self.patterns.iter().all(is_same)).then(|| first.to_owned())
     }
 
     fn is_special(&self) -> bool {
@@ -312,7 +270,23 @@ fn dependencies(manifest: &Value, list: &str) -> Result<Vec<(String, String)>> {
     }
 }
 
-fn split_pattern(pattern: &str) -> Option<(&str, &str)> {
+pub(crate) fn is_package_name(name: &str) -> bool {
+    let is_part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    let is_valid = match name.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .is_some_and(|(scope, name)| is_part(scope) && is_part(name)),
+        None => is_part(name),
+    };
+    is_valid && name.len() <= 214
+}
+
+pub(crate) fn split_pattern(pattern: &str) -> Option<(&str, &str)> {
     let at = pattern.get(1..)?.find('@')? + 1;
     Some((&pattern[..at], &pattern[at + 1..]))
 }
@@ -469,7 +443,8 @@ mod tests {
     const SHARED: &str = "app@^1.0.0:\n  version \"1.2.0\"\n  dependencies:\n    \"@acme/core\" \"^3.0.0\"\n    cycle \"*\"\n\n\"@acme/core@^3.0.0\":\n  version \"3.1.0\"\n\ncycle@*:\n  version \"1.0.0\"\n  optionalDependencies:\n    app \"^1.0.0\"\n\nlint@8.0.0:\n  version \"8.0.0\"\n  dependencies:\n    \"@acme/core\" \"^3.0.0\"\n    glob \">= 1 < 3\"\n\n\"glob@>= 1 < 3\", glob@^2.0.0:\n  version \"2.5.0\"\n";
 
     fn uses(lock: &YarnLock, name: &str) -> Vec<(String, DependencyUse, Option<String>)> {
-        lock.installed(name)
+        lock.installed
+            .find(name)
             .into_iter()
             .map(|p| {
                 (
@@ -495,8 +470,8 @@ mod tests {
         expect("@acme/core", "3.1.0", DependencyUse::Runtime, "app");
         expect("cycle", "1.0.0", DependencyUse::Runtime, "app");
         expect("glob", "2.5.0", DependencyUse::Development, "lint");
-        assert_eq!((lock.len(), lock.unchecked()), (5, 0));
-        assert!(lock.installed("absent").is_empty());
+        assert_eq!((lock.installed.len(), lock.installed.unchecked), (5, 0));
+        assert!(lock.installed.find("absent").is_empty());
         let windows = lock_text(&SHARED.replace('\n', "\r\n"), manifest).unwrap();
         assert_eq!(uses(&windows, "glob"), uses(&lock, "glob"));
     }
@@ -533,16 +508,16 @@ mod tests {
         let manifest = r#"{"dependencies": {"old": "npm:@acme/left@1.0.0", "@acme/left": "^2.0.0",
             "mine": "git+https://example.com/mine.git"}}"#;
         let lock = lock_text(lock, manifest).unwrap();
-        let versions = |name| lock.installed(name).len();
+        let versions = |name| lock.installed.find(name).len();
         assert_eq!((versions("old"), versions("@acme/left")), (1, 2));
-        assert_eq!(lock.unchecked(), 2);
+        assert_eq!(lock.installed.unchecked, 2);
     }
 
     #[test]
     fn packages_share_the_name_of_what_brought_them_in() {
         let lock = "app@1:\n  version \"1.0.0\"\n  dependencies:\n    left \"1\"\n    right \"1\"\n\nleft@1:\n  version \"1.0.0\"\n\nright@1:\n  version \"1.0.0\"\n";
         let lock = lock_text(lock, r#"{"dependencies": {"app": "1"}}"#).unwrap();
-        let root = |name| lock.installed(name)[0].brought_in_by.clone().unwrap();
+        let root = |name| lock.installed.find(name)[0].brought_in_by.clone().unwrap();
         assert!(std::sync::Arc::ptr_eq(&root("left"), &root("right")));
     }
 
@@ -569,7 +544,7 @@ mod tests {
         ] {
             assert_eq!(lock_text("", manifest).err(), Some(BAD_MANIFEST));
         }
-        assert_eq!(lock_text("", "{}").unwrap().len(), 0);
+        assert_eq!(lock_text("", "{}").unwrap().installed.len(), 0);
     }
 
     #[test]

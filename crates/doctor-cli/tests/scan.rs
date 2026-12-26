@@ -7,17 +7,17 @@ use std::{
 
 use serde_json::{Value, json};
 
-const TOOLS: [&str; 4] = ["yarn", "bun", "gitleaks", "semgrep"];
+const TOOLS: [&str; 5] = ["yarn", "bun", "npm", "gitleaks", "semgrep"];
 const MARKER: &str = "SYNTHETIC-PRIVATE-NAME";
 
 fn write_tool(folder: &Path, name: &str) {
     fs::create_dir_all(folder).unwrap();
     if cfg!(windows) {
-        let script = "@echo off\r\n>\"%FAKE_DIR%\\%~n0.args\" echo %*\r\ncd > \"%FAKE_DIR%\\%~n0.cwd\"\r\ndir /b /a > \"%FAKE_DIR%\\%~n0.files\"\r\nif exist package.json copy package.json \"%FAKE_DIR%\\%~n0.manifest\" >nul\r\nif exist \"%FAKE_DIR%\\%~n0.slow\" \"%SystemRoot%\\System32\\ping.exe\" -n 6 127.0.0.1 >nul\r\ntype \"%FAKE_DIR%\\%~n0.out\"\r\nset /p CODE=<\"%FAKE_DIR%\\%~n0.code\"\r\nexit /b %CODE%\r\n";
+        let script = "@echo off\r\n>\"%FAKE_DIR%\\%~n0.args\" echo %*\r\ncd > \"%FAKE_DIR%\\%~n0.cwd\"\r\ndir /b /a > \"%FAKE_DIR%\\%~n0.files\"\r\nif exist package.json copy package.json \"%FAKE_DIR%\\%~n0.manifest\" >nul\r\nif exist package-lock.json copy package-lock.json \"%FAKE_DIR%\\%~n0.lock\" >nul\r\nif exist \"%FAKE_DIR%\\%~n0.slow\" \"%SystemRoot%\\System32\\ping.exe\" -n 6 127.0.0.1 >nul\r\ntype \"%FAKE_DIR%\\%~n0.out\"\r\nset /p CODE=<\"%FAKE_DIR%\\%~n0.code\"\r\nexit /b %CODE%\r\n";
         fs::write(folder.join(format!("{name}.cmd")), script).unwrap();
         return;
     }
-    let script = "#!/bin/sh\nPATH=/bin:/usr/bin\nlog=\"$FAKE_DIR/$(basename \"$0\")\"\necho \"$*\" > \"$log.args\"\npwd > \"$log.cwd\"\nls -A > \"$log.files\"\n[ -f package.json ] && cp package.json \"$log.manifest\"\n[ -f \"$log.slow\" ] && sleep 5\ncat \"$log.out\"\nexit \"$(cat \"$log.code\")\"\n";
+    let script = "#!/bin/sh\nPATH=/bin:/usr/bin\nlog=\"$FAKE_DIR/$(basename \"$0\")\"\necho \"$*\" > \"$log.args\"\npwd > \"$log.cwd\"\nls -A > \"$log.files\"\n[ -f package.json ] && cp package.json \"$log.manifest\"\n[ -f package-lock.json ] && cp package-lock.json \"$log.lock\"\n[ -f \"$log.slow\" ] && sleep 5\ncat \"$log.out\"\nexit \"$(cat \"$log.code\")\"\n";
     let path = folder.join(name);
     fs::write(&path, script).unwrap();
     make_runnable(&path);
@@ -59,11 +59,12 @@ impl Desk {
     fn new() -> Self {
         tools();
         let desk = Self(tempfile::tempdir().unwrap());
-        for name in ["app", "fake"] {
+        for name in ["app", "fake", "home"] {
             fs::create_dir(desk.path(name)).unwrap();
         }
         desk.answer("yarn", &yarn(&[]), 0);
         desk.answer("bun", "{}", 0);
+        desk.answer("npm", &npm(0, &[]), 0);
         desk.answer("gitleaks", &sarif("gitleaks", &[], false), 0);
         desk.answer("semgrep", &sarif("Semgrep OSS", &[], true), 0);
         desk
@@ -134,7 +135,16 @@ impl Desk {
             .arg("--project")
             .arg(self.path("app"))
             .env("PATH", env::join_paths(folders).unwrap())
-            .env("FAKE_DIR", self.path("fake"));
+            .env("FAKE_DIR", self.path("fake"))
+            .env("HOME", self.path("home"))
+            .env("USERPROFILE", self.path("home"))
+            .env_remove("XDG_CONFIG_HOME");
+        for (name, _) in env::vars_os() {
+            let lower = name.to_string_lossy().to_lowercase();
+            if lower.starts_with("npm_config_") || lower.starts_with("pnpm_config_") {
+                command.env_remove(name);
+            }
+        }
         command
     }
 
@@ -157,7 +167,7 @@ impl Desk {
     }
 }
 
-const ALL: [&str; 5] = ["yarn", "bun", "gitleaks", "semgrep", "git"];
+const ALL: [&str; 6] = ["yarn", "bun", "npm", "gitleaks", "semgrep", "git"];
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
@@ -180,6 +190,36 @@ fn yarn(found: &[(&str, u64, &str, &str)]) -> String {
             .to_string(),
     );
     lines.join("\n")
+}
+
+fn npm(total: usize, found: &[(&str, u64, &str, &str)]) -> String {
+    let found: serde_json::Map<_, _> = found
+        .iter()
+        .map(|(name, id, severity, range)| {
+            let via = json!({"source": id, "name": name, "dependency": name, "title": "Synthetic issue",
+                "url": format!("https://github.com/advisories/GHSA-aaaa-bbbb-{id:04}"),
+                "severity": severity, "range": range});
+            (name.to_string(), json!({"name": name, "severity": severity, "via": [via]}))
+        })
+        .collect();
+    json!({"auditReportVersion": 2, "vulnerabilities": found,
+        "metadata": {"dependencies": {"total": total}}})
+    .to_string()
+}
+
+fn sent_to_npm(desk: &Desk) -> Vec<String> {
+    let lock: Value = serde_json::from_str(&desk.log("npm", "lock").unwrap()).unwrap();
+    let packages = lock["packages"].as_object().unwrap();
+    let mut sent: Vec<_> = packages
+        .iter()
+        .filter(|(place, _)| !place.is_empty())
+        .map(|(_, package)| {
+            let part = |name: &str| package[name].as_str().unwrap().to_string();
+            format!("{}@{}", part("name"), part("version"))
+        })
+        .collect();
+    sent.sort_unstable();
+    sent
 }
 
 fn sarif(tool: &str, results: &[(&str, &str)], states_success: bool) -> String {
@@ -442,6 +482,131 @@ fn a_bun_project_is_checked() {
     let target = &report["steps"][0]["target"];
     assert_eq!(target["version"], "1.4.0");
     assert_eq!(target["source"], "outside_affected_range");
+}
+
+const NPM_LOCK: &str = r#"{"name": "SYNTHETIC-PRIVATE-NAME", "lockfileVersion": 3, "packages": {
+    "": {"name": "SYNTHETIC-PRIVATE-NAME", "workspaces": ["web"], "dependencies": {"left": "^1.0.0"}},
+    "web": {"name": "@acme/SYNTHETIC-PRIVATE-NAME", "version": "1.0.0", "devDependencies": {"left": "^2.0.0", "hidden": "1"}},
+    "node_modules/@acme/SYNTHETIC-PRIVATE-NAME": {"resolved": "web", "link": true},
+    "node_modules/left": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/left/-/left-1.0.0.tgz"},
+    "web/node_modules/left": {"version": "2.0.0", "resolved": "https://registry.npmjs.org/left/-/left-2.0.0.tgz", "dev": true},
+    "node_modules/hidden": {"version": "1.0.0", "resolved": "https://npm.private.example/hidden/-/hidden-1.0.0.tgz"}}}"#;
+
+#[test]
+fn an_npm_project_with_workspaces_is_checked() {
+    let desk = Desk::new();
+    desk.write(
+        "package.json",
+        r#"{"name": "SYNTHETIC-PRIVATE-NAME", "workspaces": ["web"], "dependencies": {"left": "^1.0.0"}}"#,
+    );
+    desk.write(
+        "web/package.json",
+        r#"{"devDependencies": {"left": "^2.0.0", "hidden": "1"}}"#,
+    );
+    desk.write("package-lock.json", NPM_LOCK);
+    desk.answer("npm", &npm(2, &[("left", 1, "high", "<1.4.0")]), 1);
+    let (code, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(code, Some(0));
+    let dependencies = check(&report, "dependencies");
+    assert_eq!(dependencies["tool"], "npm audit");
+    assert_eq!(dependencies["state"], "incomplete");
+    assert_eq!(dependencies["checked"], 2);
+    assert_eq!(dependencies["skipped"], 1);
+    let detail = dependencies["detail"].as_str().unwrap();
+    assert!(detail.contains("not sent"), "{detail}");
+    let step = &report["steps"][0];
+    assert_eq!(step["subject"], "left");
+    assert_eq!(step["installed"], "1.0.0");
+    assert_eq!(step["target"]["version"], "1.4.0");
+    assert_eq!(sent_to_npm(&desk), ["left@1.0.0", "left@2.0.0"]);
+    let args = desk.log("npm", "args").unwrap();
+    for part in [
+        "--package-lock-only",
+        "--ignore-scripts",
+        "registry.npmjs.org",
+    ] {
+        assert!(args.contains(part), "{args}");
+    }
+    let files = desk.log("npm", "files").unwrap();
+    assert_eq!(
+        files.split_whitespace().collect::<Vec<_>>(),
+        ["package-lock.json", "package.json"]
+    );
+    for what in ["lock", "manifest"] {
+        let sent = desk.log("npm", what).unwrap();
+        assert!(!sent.contains(MARKER) && !sent.contains("hidden"), "{sent}");
+    }
+}
+
+#[test]
+fn a_pnpm_project_is_checked_with_npm() {
+    let desk = Desk::new();
+    desk.write("package.json", r#"{"dependencies": {"left": "^1.0.0"}}"#);
+    desk.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      left:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n  left@1.0.0:\n    resolution: {integrity: sha512-a==}\n\nsnapshots:\n\n  left@1.0.0: {}\n");
+    desk.answer("npm", &npm(1, &[]), 0);
+    let (code, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(code, Some(0));
+    let dependencies = check(&report, "dependencies");
+    assert_eq!(dependencies["state"], "checked");
+    assert_eq!(dependencies["tool"], "npm audit");
+    assert_eq!(sent_to_npm(&desk), ["left@1.0.0"]);
+
+    fs::write(
+        desk.path("home").join(".npmrc"),
+        "registry=https://npm.private.example/\n",
+    )
+    .unwrap();
+    fs::remove_file(desk.path("fake").join("npm.args")).unwrap();
+    let (code, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(code, Some(4));
+    assert_eq!(check(&report, "dependencies")["state"], "not_scanned");
+    assert_eq!(desk.log("npm", "args"), None);
+}
+
+#[test]
+fn npm_that_leaves_packages_out_or_fails_is_not_a_finished_check() {
+    let desk = Desk::new();
+    desk.write("package.json", r#"{"dependencies": {"left": "^1.0.0"}}"#);
+    desk.write("package-lock.json", r#"{"lockfileVersion": 3, "packages": {"": {"dependencies": {"left": "^1.0.0"}},
+        "node_modules/left": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/left/-/left-1.0.0.tgz"}}}"#);
+    let state = |desk: &Desk| {
+        let (_, report) = desk.scan(&ALL, &["--online"]);
+        check(&report, "dependencies")["state"].clone()
+    };
+    desk.answer("npm", &npm(0, &[]), 0);
+    assert_eq!(state(&desk), "incomplete");
+    desk.answer("npm", r#"{"message": "offline", "error": {}}"#, 1);
+    assert_eq!(state(&desk), "failed");
+    desk.answer("npm", &npm(1, &[]), 0);
+    assert_eq!(state(&desk), "checked");
+}
+
+#[test]
+fn package_files_that_a_lockfile_does_not_cover_are_a_gap() {
+    let desk = Desk::new();
+    desk.write("package.json", r#"{"dependencies": {"left": "^1.0.0"}}"#);
+    desk.write("package-lock.json", r#"{"lockfileVersion": 3, "packages": {"": {"dependencies": {"left": "^1.0.0"}},
+        "node_modules/left": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/left/-/left-1.0.0.tgz"}}}"#);
+    desk.write(
+        "tools/package.json",
+        r#"{"dependencies": {"right": "^1.0.0"}}"#,
+    );
+    desk.write("empty/package.json", "{}");
+    desk.answer("npm", &npm(1, &[]), 0);
+    let (code, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(code, Some(4));
+    let gaps: Vec<_> = report["coverage"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|check| check["category"] == "dependencies" && check["state"] == "not_scanned")
+        .collect();
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    let detail = gaps[0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("tools") && !detail.contains("empty"),
+        "{detail}"
+    );
 }
 
 #[test]

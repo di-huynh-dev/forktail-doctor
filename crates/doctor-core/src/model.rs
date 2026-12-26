@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
+    installed::Package,
     location::Location,
     remote::{HttpUrl, RemoteUrl},
     text::SafeText,
     trust::Attestation,
-    yarn_lock::Package,
 };
 
 const MAX_ID_BYTES: usize = 128;

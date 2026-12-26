@@ -142,13 +142,19 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
 pub fn import(args: &Args) -> Result<Outcome, Failure> {
     let as_json = wants_json(args, "--output")?;
     let wanted = args.required("--format")?;
+    if wanted == "npm-audit" && args.path("--lockfile")?.is_some() {
+        return Err(Failure::usage(
+            "--lockfile reads yarn.lock, so it works only with bun-audit and yarn-audit".into(),
+        ));
+    }
     let format = ReportFormat::NAMES
         .iter()
         .find(|(name, _)| *name == wanted)
         .map(|(_, format)| *format)
         .ok_or_else(|| {
             Failure::usage(
-                "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit".into(),
+                "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit, npm-audit"
+                    .into(),
             )
         })?;
     let input = args
@@ -165,7 +171,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         skipped: args.parsed("--skipped", "a whole number")?,
         confirm_complete: args.has("--confirm-complete"),
         attestation: None,
-        lockfile: read_lockfile(args)?,
+        lockfile: read_lockfile(args)?.map(YarnLock::into_installed),
         data: args
             .path("--data-info")?
             .map(|path| {

@@ -7,15 +7,15 @@ use crate::{
     evidence::{Evidence, EvidenceDraft, Warning},
     identity::{digest, digest_text, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
+    installed::Installed,
     model::{
         Category, Completeness, Component, Coverage, Finding, Origin, Producer, ProjectId,
         Revision, RevisionConfidence, Run, RunId, RunStatus, scope_name,
     },
-    sarif,
+    npm_audit, sarif,
     text::SafeText,
     trust::Attestation,
     yarn_audit,
-    yarn_lock::YarnLock,
 };
 
 pub const DEFAULT_SCOPE: &str = "project";
@@ -27,6 +27,7 @@ pub enum ReportFormat {
     CycloneDx,
     BunAudit,
     YarnAudit,
+    NpmAudit,
 }
 
 impl ReportFormat {
@@ -35,6 +36,7 @@ impl ReportFormat {
         ("cyclonedx", ReportFormat::CycloneDx),
         ("bun-audit", ReportFormat::BunAudit),
         ("yarn-audit", ReportFormat::YarnAudit),
+        ("npm-audit", ReportFormat::NpmAudit),
     ];
 
     pub fn name(self) -> &'static str {
@@ -42,6 +44,10 @@ impl ReportFormat {
             .iter()
             .find(|(_, format)| *format == self)
             .map_or("unknown", |(name, _)| name)
+    }
+
+    fn is_package_audit(self) -> bool {
+        matches!(self, Self::BunAudit | Self::YarnAudit | Self::NpmAudit)
     }
 }
 
@@ -56,7 +62,7 @@ pub struct ImportOptions {
     pub skipped: Option<u64>,
     pub confirm_complete: bool,
     pub attestation: Option<Attestation>,
-    pub lockfile: Option<YarnLock>,
+    pub lockfile: Option<Installed>,
     pub data: Option<crate::model::AdvisoryData>,
     pub origin: Origin,
 }
@@ -101,9 +107,9 @@ pub fn import_report(
     limits: &Limits,
 ) -> Result<ImportBatch> {
     if context.options.data.is_some() {
-        if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
+        if !format.is_package_audit() {
             return Err(Error::InvalidRecord(
-                "--data-info is only supported for yarn-audit and bun-audit",
+                "--data-info is only supported for yarn-audit, bun-audit and npm-audit",
             ));
         }
         if context.options.attestation.is_some() {
@@ -113,9 +119,9 @@ pub fn import_report(
         }
     }
     if context.options.lockfile.is_some() {
-        if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
+        if !format.is_package_audit() {
             return Err(Error::InvalidRecord(
-                "--lockfile works only with bun-audit and yarn-audit reports",
+                "--lockfile works only with bun-audit, yarn-audit and npm-audit reports",
             ));
         }
         if context.options.attestation.is_some() {
@@ -130,6 +136,7 @@ pub fn import_report(
         ReportFormat::CycloneDx => cyclonedx::parse(&json()?, context, limits)?,
         ReportFormat::BunAudit => bun_audit::parse(&json()?, context, limits)?,
         ReportFormat::YarnAudit => yarn_audit::parse(bytes, context, limits)?,
+        ReportFormat::NpmAudit => npm_audit::parse(&json()?, context, limits)?,
     };
     let input_sha256 = sha256_hex(bytes.as_slice());
     let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
@@ -198,7 +205,7 @@ fn import_key(
     let lockfile = options
         .lockfile
         .as_ref()
-        .map(|lock| format!("lockfile {}", lock.digest()));
+        .map(|lock| format!("lockfile {}", lock.digest));
     let metadata = options.data.as_ref().map(|d| {
         format!(
             "data {:?}",
@@ -294,7 +301,7 @@ fn build(
             inventory: options
                 .lockfile
                 .as_ref()
-                .map(|lock| lock.inventory().summary.clone()),
+                .and_then(|lock| lock.summary.clone()),
             scope_is_exact: true,
             titles_are_checked: true,
         },

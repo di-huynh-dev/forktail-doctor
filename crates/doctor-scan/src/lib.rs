@@ -3,6 +3,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr, clippy::dbg_macro)]
 
 mod packages;
+mod registry;
 mod snapshot;
 mod tools;
 
@@ -26,11 +27,11 @@ use doctor_core::{
     evidence::Evidence,
     import::{DEFAULT_SCOPE, ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
+    installed::Installed,
     model::{Category, Origin, Project},
     scan::{ScanCheck as Check, ScanRecord, ScanState as State},
     store::Store,
     text::SafeText,
-    yarn_lock::YarnLock,
 };
 use jiff::Timestamp;
 
@@ -47,6 +48,7 @@ pub const SCANNED: [Category; 3] = [
     Category::SourceSecurity,
     Category::Secrets,
 ];
+const SHOWN_FOLDERS: usize = 5;
 const NOT_COVERED: [Category; 2] = [Category::Infrastructure, Category::Container];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,6 +148,15 @@ static BUN: Tool = Tool {
     is_complete_when_done: false,
     note: None,
 };
+static NPM: Tool = Tool {
+    program: "npm",
+    name: "npm audit",
+    category: Category::Dependencies,
+    format: ReportFormat::NpmAudit,
+    codes: 0..=1,
+    is_complete_when_done: true,
+    note: None,
+};
 static GITLEAKS: Tool = Tool {
     program: "gitleaks",
     name: "Gitleaks",
@@ -176,7 +187,7 @@ struct Job {
     folder: PathBuf,
     output: PathBuf,
     scope: String,
-    lockfile: Option<YarnLock>,
+    lockfile: Option<Installed>,
 }
 
 #[derive(Default)]
@@ -238,6 +249,30 @@ impl Work {
         ));
     }
 
+    fn add_uncovered(&mut self, scope: &str, folders: &[PathBuf]) {
+        if folders.is_empty() {
+            return;
+        }
+        let mut names: Vec<_> = folders.iter().map(|folder| scope_of(folder)).collect();
+        let hidden = names.len().saturating_sub(SHOWN_FOLDERS);
+        names.truncate(SHOWN_FOLDERS);
+        let more = match hidden {
+            0 => String::new(),
+            hidden => format!(" and {hidden} more"),
+        };
+        let detail = format!(
+            "The lockfile does not cover every package.json that lists dependencies. Not covered: {}{more}",
+            names.join(", ")
+        );
+        self.checks.push(without_run(
+            Category::Dependencies,
+            None,
+            scope,
+            State::NotScanned,
+            detail,
+        ));
+    }
+
     fn add_dependencies(
         &mut self,
         snapshot: &Snapshot,
@@ -272,11 +307,16 @@ impl Work {
             let tool = match manager {
                 Manager::Yarn => &YARN,
                 Manager::Bun => &BUN,
+                Manager::Npm(_) | Manager::Pnpm => &NPM,
             };
             let scope = scope_of(&folder);
-            let request = match Request::prepare(manager, &snapshot.source(), project, &folder) {
-                Ok(request) => request,
-                Err(Refusal::Empty) => {
+            let request = match Request::prepare(manager, snapshot, project, &folder) {
+                Ok(request) => {
+                    self.add_uncovered(&scope, &request.uncovered);
+                    request
+                }
+                Err(Refusal::Empty(uncovered)) => {
+                    self.add_uncovered(&scope, &uncovered);
                     self.add(
                         tool,
                         &scope,
@@ -324,7 +364,10 @@ impl Work {
             self.jobs.push(Job {
                 tool,
                 program,
-                arguments: vec!["audit", "--json"],
+                arguments: match manager {
+                    Manager::Npm(_) | Manager::Pnpm => npm_arguments(),
+                    Manager::Yarn | Manager::Bun => vec!["audit", "--json"],
+                },
                 folder: work,
                 output: snapshot.path(&format!("report-{number}")),
                 scope,
@@ -398,6 +441,25 @@ fn read_context(snapshot: &Snapshot, runs: &[Evidence]) -> ProjectContext {
         exposed_servers: servers.collect(),
         public_keys: keys.map(|finding| finding.id.clone()).collect(),
     }
+}
+
+fn npm_arguments() -> Vec<&'static str> {
+    vec![
+        "audit",
+        "--json",
+        "--package-lock-only",
+        "--package-lock=true",
+        "--ignore-scripts",
+        "--registry=https://registry.npmjs.org/",
+        "--audit=true",
+        "--offline=false",
+        "--global=false",
+        "--include=dev",
+        "--include=optional",
+        "--include=peer",
+        "--update-notifier=false",
+        "--logs-max=0",
+    ]
 }
 
 fn gitleaks_arguments() -> Vec<&'static str> {

@@ -22,7 +22,7 @@ const SCORECARDS: [&str; 4] = [
     "reliability",
     "accuracy",
 ];
-const IMPORT_FORMATS: [&str; 4] = ["sarif", "cyclonedx", "bun-audit", "yarn-audit"];
+const IMPORT_FORMATS: [&str; 5] = ["sarif", "cyclonedx", "bun-audit", "yarn-audit", "npm-audit"];
 
 fn bench() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench")

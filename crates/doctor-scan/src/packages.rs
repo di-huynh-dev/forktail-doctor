@@ -1,32 +1,35 @@
 use std::{
     collections::BTreeSet,
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use doctor_core::{
     input::{Limits, ReportBytes, read_report},
+    installed::Installed,
+    node_lock::{Importers, NodeLock, NodePackage, Source},
     yarn_lock::YarnLock,
 };
 use serde_json::{Map, Value, json};
 
-use crate::snapshot::Snapshot;
+use crate::{
+    registry::{PUBLIC_HOSTS, Registries, is_public, is_public_package},
+    snapshot::Snapshot,
+};
 
-const PUBLIC_HOSTS: [&str; 2] = ["registry.yarnpkg.com", "registry.npmjs.org"];
+const PACKAGE_LOCK: &str = "package-lock.json";
+const SHRINKWRAP: &str = "npm-shrinkwrap.json";
 const SETTINGS: [&str; 4] = [".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml"];
 const JAVASCRIPT: [&str; 6] = [
     "yarn.lock",
     "bun.lock",
     "bun.lockb",
-    "package-lock.json",
-    "npm-shrinkwrap.json",
+    PACKAGE_LOCK,
+    SHRINKWRAP,
     "pnpm-lock.yaml",
 ];
-const UNSUPPORTED: [&str; 19] = [
+const UNSUPPORTED: [&str; 16] = [
     "bun.lockb",
-    "package-lock.json",
-    "npm-shrinkwrap.json",
-    "pnpm-lock.yaml",
     "deno.lock",
     "Cargo.lock",
     "go.sum",
@@ -53,6 +56,8 @@ const WORKSPACES: &str = "Projects with workspaces are not covered yet";
 pub enum Manager {
     Yarn,
     Bun,
+    Npm(&'static str),
+    Pnpm,
 }
 
 pub enum Found {
@@ -62,12 +67,13 @@ pub enum Found {
 
 pub struct Request {
     pub names: usize,
-    pub lock: Option<YarnLock>,
+    pub lock: Option<Installed>,
+    pub uncovered: Vec<PathBuf>,
     files: [(&'static str, Vec<u8>); 2],
 }
 
 pub enum Refusal {
-    Empty,
+    Empty(Vec<PathBuf>),
     Reason(String),
 }
 
@@ -89,8 +95,16 @@ pub fn find_lockfiles(snapshot: &Snapshot) -> Vec<Found> {
         .filter(|(_, name)| JAVASCRIPT.contains(name))
         .map(|(folder, _)| *folder)
         .collect();
+    let shrinkwrapped: BTreeSet<_> = own
+        .iter()
+        .filter(|(_, name)| *name == SHRINKWRAP)
+        .map(|(folder, _)| *folder)
+        .collect();
     let mut found = Vec::new();
     for (folder, name) in own {
+        if name == PACKAGE_LOCK && shrinkwrapped.contains(folder) {
+            continue;
+        }
         let is_unlocked = || {
             !folder.ancestors().any(|folder| locked.contains(folder))
                 && has_dependencies(&snapshot.source().join(folder))
@@ -99,6 +113,9 @@ pub fn find_lockfiles(snapshot: &Snapshot) -> Vec<Found> {
         match name {
             "yarn.lock" => found.push(Found::Lockfile(Manager::Yarn, folder)),
             "bun.lock" => found.push(Found::Lockfile(Manager::Bun, folder)),
+            PACKAGE_LOCK => found.push(Found::Lockfile(Manager::Npm(PACKAGE_LOCK), folder)),
+            SHRINKWRAP => found.push(Found::Lockfile(Manager::Npm(SHRINKWRAP), folder)),
+            "pnpm-lock.yaml" => found.push(Found::Lockfile(Manager::Pnpm, folder)),
             "package.json" if is_unlocked() => found.push(Found::Unsupported(
                 folder,
                 "package.json lists dependencies, but there is no lockfile".into(),
@@ -142,6 +159,95 @@ fn read_manifest(bytes: &ReportBytes) -> Result<Value, Refusal> {
 impl Request {
     pub fn prepare(
         manager: Manager,
+        snapshot: &Snapshot,
+        project: &Path,
+        folder: &Path,
+    ) -> Result<Self, Refusal> {
+        match manager {
+            Manager::Yarn => Self::from_manifest(true, &snapshot.source(), project, folder),
+            Manager::Bun => Self::from_manifest(false, &snapshot.source(), project, folder),
+            Manager::Npm(_) | Manager::Pnpm => {
+                Self::from_node_lock(manager, snapshot, project, folder)
+            }
+        }
+    }
+
+    fn from_node_lock(
+        manager: Manager,
+        snapshot: &Snapshot,
+        project: &Path,
+        folder: &Path,
+    ) -> Result<Self, Refusal> {
+        let place = snapshot.source().join(folder);
+        let (file, lock) = match manager {
+            Manager::Npm(file) => {
+                let manifest = place
+                    .join("package.json")
+                    .is_file()
+                    .then(|| read(&place, "package.json"))
+                    .transpose()?;
+                let lock =
+                    NodeLock::parse_npm(&read(&place, file)?, manifest.as_ref(), &Limits::DEFAULT);
+                (file, lock)
+            }
+            _ => {
+                let file = "pnpm-lock.yaml";
+                (file, NodeLock::parse_pnpm(&read(&place, file)?))
+            }
+        };
+        let lock =
+            lock.map_err(|error| Refusal::Reason(format!("{file} was not used: {error}")))?;
+        check_manifests(&place, lock.importers())?;
+        let uncovered = find_uncovered(snapshot, folder, lock.importers());
+        if lock.packages().is_empty() {
+            return Err(Refusal::Empty(uncovered));
+        }
+        let registries = Registries::read(folder.ancestors().map(|folder| project.join(folder)));
+        if !registries.is_default_public() {
+            return Err(PRIVATE.into());
+        }
+        let is_sent = |package: &NodePackage| {
+            let published = lock.published(package);
+            let is_public = match &published.source {
+                Source::Url(url) => is_public_package(url, &published.name),
+                Source::ConfiguredRegistry => true,
+                _ => false,
+            };
+            is_public && registries.allows(&package.name) && registries.allows(&published.name)
+        };
+        let sent: BTreeSet<_> = lock
+            .packages()
+            .iter()
+            .filter(|package| is_sent(package))
+            .map(|package| (package.name.as_str(), package.version.as_str()))
+            .collect();
+        if sent.is_empty() {
+            return Err(PRIVATE.into());
+        }
+        let installed = lock.installed(is_sent);
+        let names: BTreeSet<_> = sent.iter().map(|(name, _)| *name).collect();
+        let mut packages = Map::from_iter([(String::new(), empty_manifest())]);
+        for (index, (name, version)) in sent.iter().enumerate() {
+            let entry = json!({"name": name, "version": version});
+            packages.insert(format!("node_modules/p{index}"), entry);
+        }
+        let mut copy = empty_manifest();
+        copy["lockfileVersion"] = json!(3);
+        copy["requires"] = json!(true);
+        copy["packages"] = packages.into();
+        Ok(Self {
+            names: names.len(),
+            lock: Some(installed),
+            uncovered,
+            files: [
+                ("package.json", empty_manifest().to_string().into_bytes()),
+                (PACKAGE_LOCK, copy.to_string().into_bytes()),
+            ],
+        })
+    }
+
+    fn from_manifest(
+        is_yarn: bool,
         source: &Path,
         project: &Path,
         folder: &Path,
@@ -155,16 +261,22 @@ impl Request {
         if !manifest["workspaces"].is_null() {
             return Err(WORKSPACES.into());
         }
-        let (file, names, patterns, lock, bytes) = match manager {
-            Manager::Yarn => {
+        let (file, names, patterns, lock, bytes) = match is_yarn {
+            true => {
                 let bytes = read(&place, "yarn.lock")?;
                 let lock = YarnLock::parse(&bytes, &manifest_bytes, &Limits::DEFAULT)
                     .map_err(|error| Refusal::Reason(format!("yarn.lock was not used: {error}")))?;
                 let text = String::from_utf8_lossy(bytes.as_slice()).into_owned();
                 let (names, patterns) = read_yarn(&text)?;
-                ("yarn.lock", names, patterns, Some(lock), text.into_bytes())
+                (
+                    "yarn.lock",
+                    names,
+                    patterns,
+                    Some(lock.into_installed()),
+                    text.into_bytes(),
+                )
             }
-            Manager::Bun => {
+            false => {
                 let bytes = read(&place, "bun.lock")?;
                 let text = String::from_utf8_lossy(bytes.as_slice()).into_owned();
                 let names = read_bun(&text)?;
@@ -172,7 +284,7 @@ impl Request {
             }
         };
         if names.is_empty() {
-            return Err(Refusal::Empty);
+            return Err(Refusal::Empty(Vec::new()));
         }
         let folders = folder.ancestors().map(|folder| project.join(folder));
         if folders.into_iter().any(|folder| names_other_host(&folder)) {
@@ -182,6 +294,7 @@ impl Request {
         Ok(Self {
             names: names.len(),
             lock,
+            uncovered: Vec::new(),
             files: [
                 ("package.json", manifest.to_string().into_bytes()),
                 (file, bytes),
@@ -197,6 +310,67 @@ impl Request {
     }
 }
 
+fn empty_manifest() -> Value {
+    json!({"name": "audit-copy", "version": "0.0.0", "private": true})
+}
+
+fn check_manifests(place: &Path, importers: &Importers) -> Result<(), Refusal> {
+    for (folder, locked) in importers {
+        let folder = Path::new(folder);
+        let is_inside = folder
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+        let place = place.join(folder);
+        if !is_inside || !place.join("package.json").is_file() {
+            continue;
+        }
+        let manifest = read_manifest(&read(&place, "package.json")?)?;
+        for list in ["dependencies", "devDependencies"] {
+            for (name, range) in manifest[list].as_object().into_iter().flatten() {
+                let is_link = range
+                    .as_str()
+                    .is_some_and(|range| range.starts_with("link:"));
+                let is_locked = is_link
+                    || locked.iter().any(|(known, stated)| {
+                        known == name && (stated.is_none() || stated.as_deref() == range.as_str())
+                    });
+                if !is_locked {
+                    return Err(MISMATCH.into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn find_uncovered(snapshot: &Snapshot, folder: &Path, importers: &Importers) -> Vec<PathBuf> {
+    let covered: BTreeSet<_> = importers.keys().map(|name| folder.join(name)).collect();
+    let is_lock = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| JAVASCRIPT.contains(&name))
+    };
+    let locked: BTreeSet<_> = snapshot
+        .files
+        .iter()
+        .filter(|path| is_lock(path))
+        .filter_map(|path| path.parent())
+        .collect();
+    let manifests = snapshot.files.iter().filter(|path| {
+        path.file_name().is_some_and(|name| name == "package.json")
+            && !path.iter().any(|part| part == "node_modules")
+    });
+    manifests
+        .filter_map(|path| path.parent())
+        .filter(|place| {
+            place.ancestors().find(|parent| locked.contains(parent)) == Some(folder)
+                && !covered.contains(*place)
+                && has_dependencies(&snapshot.source().join(place))
+        })
+        .map(Path::to_path_buf)
+        .collect()
+}
+
 fn is_plain_range(range: &str) -> bool {
     !range.contains([':', '/'])
 }
@@ -206,11 +380,7 @@ fn reduce(
     names: &BTreeSet<String>,
     patterns: &BTreeSet<String>,
 ) -> Result<Value, Refusal> {
-    let mut reduced = Map::from_iter([
-        ("name".to_string(), json!("audit-copy")),
-        ("version".to_string(), json!("0.0.0")),
-        ("private".to_string(), json!(true)),
-    ]);
+    let mut reduced = empty_manifest();
     for list in LISTS {
         let Some(wanted) = manifest[list].as_object() else {
             continue;
@@ -224,7 +394,7 @@ fn reduce(
                 return Err(MISMATCH.into());
             }
         }
-        reduced.insert(list.into(), manifest[list].clone());
+        reduced[list] = manifest[list].clone();
     }
     if let Some(wanted) = manifest["resolutions"].as_object() {
         let kept = wanted.iter().filter(|(path, range)| {
@@ -236,22 +406,14 @@ fn reduce(
         let kept: Map<_, _> = kept
             .map(|(path, range)| (path.clone(), range.clone()))
             .collect();
-        reduced.insert("resolutions".into(), kept.into());
+        reduced["resolutions"] = kept.into();
     }
-    Ok(reduced.into())
+    Ok(reduced)
 }
 
 fn package_of(pattern: &str) -> Option<&str> {
     let end = pattern.char_indices().skip(1).find(|(_, c)| *c == '@')?.0;
     Some(&pattern[..end])
-}
-
-fn is_public(url: &str) -> bool {
-    PUBLIC_HOSTS.iter().any(|host| {
-        url.strip_prefix("https://")
-            .and_then(|rest| rest.strip_prefix(host))
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    })
 }
 
 fn read_yarn(text: &str) -> Result<(BTreeSet<String>, BTreeSet<String>), Refusal> {
@@ -376,12 +538,27 @@ mod tests {
     }
 
     #[test]
-    fn a_similar_host_is_not_the_public_registry() {
-        assert!(is_public("https://registry.npmjs.org/left"));
-        assert!(!is_public(
-            "https://registry.npmjs.org.private.example/left"
+    fn a_lockfile_older_than_package_json_is_not_used() {
+        let folder = tempfile::tempdir().unwrap();
+        let known = |range: Option<&str>| {
+            let left = ("left".to_string(), range.map(str::to_string));
+            Importers::from([(String::new(), BTreeSet::from([left]))])
+        };
+        let accepts = |manifest: Value, importers: &Importers| {
+            fs::write(folder.path().join("package.json"), manifest.to_string()).unwrap();
+            check_manifests(folder.path(), importers).is_ok()
+        };
+        let one = json!({"dependencies": {"left": "^1"}});
+        let two = json!({"devDependencies": {"left": "^2"}});
+        assert!(accepts(one.clone(), &known(Some("^1"))));
+        assert!(!accepts(two.clone(), &known(Some("^1"))));
+        assert!(accepts(two, &known(None)));
+        assert!(!accepts(
+            one,
+            &Importers::from([(String::new(), BTreeSet::new())])
         ));
-        assert!(!is_public("http://registry.npmjs.org/left"));
+        let linked = json!({"dependencies": {"left": "^1", "local": "link:../local"}});
+        assert!(accepts(linked, &known(None)));
     }
 
     #[test]

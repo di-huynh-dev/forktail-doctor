@@ -98,7 +98,7 @@ pub fn add_folder(args: &Args) -> Result<Outcome, Failure> {
     let format = args.required("--format")?;
     if !ReportFormat::NAMES.iter().any(|(name, _)| *name == format) {
         return Err(Failure::usage(
-            "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit".into(),
+            "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit, npm-audit".into(),
         ));
     }
     let source = SourceKind::Folder {

@@ -29,7 +29,7 @@ forktail-doctor --help
 
 | Area | Reads reports | Uses a data provider | Finds issues itself |
 |---|---|---|---|
-| Dependencies | Yes, and can run `yarn audit` and `bun audit` | Only refreshes details of advisories it already knows | No |
+| Dependencies | Yes, and can run `yarn audit`, `bun audit` and `npm audit` | Only refreshes details of advisories it already knows | No |
 | Source security | Yes, SARIF, and can run Semgrep | No | No |
 | Secrets | Yes, SARIF, and can run Gitleaks | No | No |
 | Infrastructure | Yes, SARIF | No | No |
@@ -51,6 +51,7 @@ forktail-doctor scan --project . --rules my-semgrep-rules --format json
 |---|---|---|
 | Dependencies in `yarn.lock` from Yarn 1 | `yarn audit` | Yes, sends package names and versions to the npm registry |
 | Dependencies in `bun.lock` | `bun audit` | Yes, sends package names and versions to the npm registry |
+| Dependencies in `package-lock.json`, `npm-shrinkwrap.json` and `pnpm-lock.yaml`, with workspaces | `npm audit` from npm 7 or later | Yes, sends package names and versions to the npm registry |
 | Secrets | Gitleaks 8.19 or later | No |
 | Source security | Semgrep | Only to download its default rules. `--rules` uses your own rules offline |
 
@@ -62,8 +63,10 @@ What happens to your project:
 
 - The tools read a temporary copy in the data folder, which is removed when the scan ends. If the scan is interrupted, the copy stays until a later scan finds it more than a day old.
 - The copy holds the files that Git tracks or would add. Ignored files, such as a local `.env`, and earlier commits are not scanned.
-- Package audits get only the lockfile and the dependency lists of `package.json`, without its name and scripts. Project scripts are not run.
-- No package name is sent when a package comes from another registry, Git or a folder, or when `.npmrc`, `.yarnrc` or `bunfig.toml` in the project names another host.
+- `yarn audit` and `bun audit` get only the lockfile and the dependency lists of `package.json`, without its name and scripts. `npm audit` gets a new lockfile that lists only the names and versions to check, without the names of your project, workspaces or folders. Project scripts are not run.
+- For Yarn and Bun, no package name is sent when a package comes from another registry, Git or a folder, or when `.npmrc`, `.yarnrc` or `bunfig.toml` in the project names another host.
+- For npm and pnpm, a package from another registry, Git or a folder is left out and counted as skipped, and the check is then incomplete. So is every package of a scope that `.npmrc` or `pnpm-workspace.yaml` sends to another registry. When the default registry is another one, nothing is sent. Settings in your home folder and `npm_config_` variables count too.
+- `pnpm-lock.yaml` does not name the registry of a package. If a private scope is set up only on another computer, Doctor cannot tell, and its package names are sent. Add the scope to the `.npmrc` of the project to keep them back.
 - Programs inside the project folder are never run.
 
 ### Seeing the results in a browser
@@ -82,13 +85,15 @@ The page is only for reading. To record a decision, copy the command that an iss
 
 ### Limits
 
-Workspaces, other lockfiles, containers and infrastructure files are not scanned yet. Lockfiles that are not supported are listed as gaps.
+Yarn and Bun workspaces, other lockfiles, containers and infrastructure files are not scanned yet. Lockfiles that are not supported are listed as gaps. pnpm lockfiles need version 6 or 9, which pnpm 8 and later write.
+
+Below an npm or pnpm lockfile, a `package.json` that lists dependencies but is not one of its workspaces is listed as a gap.
 
 The first steps are ordered by severity, with packages used only for development later. Vite and webpack-dev-server keep their full priority when a config file, or a Vite script in `package.json`, opens the development server to the network. Only a fixed value such as `host: true` is recognised.
 
 A Firebase web API key or a web push public key is shown as a public key to check, not as a secret to revoke. It is recognised by the name of its variable and the form of its value, and it still counts as a result.
 
-A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. `bun audit` does not, so the version comes from the affected range. When the range only names the last affected version, the step asks for a later one. Check that it exists.
+A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. `bun audit` and `npm audit` do not, so the version comes from the affected range. When the range only names the last affected version, the step asks for a later one. Check that it exists.
 
 Findings with an accepted risk or a false positive decision are counted separately and return when they become more severe.
 
@@ -183,6 +188,7 @@ during import. Signed statements cannot be supplemented with these options.
 | `sarif` | SARIF 2.1.0 JSON | Severity comes from `security-severity` only: 9.0 critical, 7.0 high, 4.0 medium, above 0 low. A plain `error` or `warning` level stays unknown |
 | `cyclonedx` | CycloneDX 1.6 JSON | Keeps components, versions, relationships and listed vulnerabilities. An inventory without vulnerabilities is never treated as a clean check |
 | `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--lockfile` for the versions and `--skipped N` if you know it |
+| `npm-audit` | `npm audit --json` from npm 7 or later | npm gives no installed version, fixed version or skip count here. `scan` adds the installed versions, an imported report has none |
 | `yarn-audit` | `yarn audit --json` from Yarn 1 | Add `--lockfile`, because Yarn does not say which packages it left out |
 
 These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gosec, Semgrep (source security), Gitleaks, TruffleHog (secrets), OSV-Scanner (dependencies), Checkov, KICS, tfsec (infrastructure), Hadolint (container), Clippy, ESLint (code quality). Any other tool is `unknown` until you pass `--category`.

@@ -73,13 +73,13 @@ pub(crate) fn parse(
                 lock.len()
             ));
         }
-        if lock.unchecked() > 0 {
+        if lock.unchecked > 0 {
             reasons.push(format!(
                 "Packages Yarn cannot check, because they use an alias, a link, Git or a file: {}",
-                lock.unchecked()
+                lock.unchecked
             ));
         }
-        skipped = Some(left_out + lock.unchecked()).filter(|count| *count > 0);
+        skipped = Some(left_out + lock.unchecked).filter(|count| *count > 0);
     }
     if skipped.is_none() {
         warnings.push(Warning::SkipCountUnknown);
@@ -171,7 +171,7 @@ fn findings(
     let mut findings = Vec::new();
     for ((name, _), listed) in advisories {
         let advisory = &listed.advisory;
-        let installed = context.options.lockfile.as_ref().map(|l| l.installed(name));
+        let installed = context.options.lockfile.as_ref().map(|l| l.find(name));
         budget.spend(installed.as_ref().map_or(0, Vec::len) * LOOKUP_COST)?;
         for version in &listed.versions {
             let texts = ["title", "vulnerable_versions", "patched_versions", "url"];
@@ -222,7 +222,7 @@ mod tests {
 
     fn with_lock(lock: &str, manifest: &str) -> ImportOptions {
         ImportOptions {
-            lockfile: Some(lock_text(lock, manifest).unwrap()),
+            lockfile: Some(lock_text(lock, manifest).unwrap().into_installed()),
             ..Default::default()
         }
     }

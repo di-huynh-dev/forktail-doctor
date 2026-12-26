@@ -43,7 +43,7 @@ unless you allow it with scan --online or monitor add-advisories.
   scan       [--online | --offline] [--rules PATH] [--all] [--timeout SECONDS]
              [--format text|json]
              Runs the security tools installed on this computer, keeps their results and
-             says what to do first. Uses yarn audit, bun audit, Gitleaks and Semgrep.
+             says what to do first. Uses yarn audit, bun audit, npm audit, Gitleaks and Semgrep.
              --online sends package names and versions to the npm registry and downloads
              Semgrep rules. Without it, a terminal asks first. --offline never asks.
              --rules uses your own Semgrep rules
@@ -51,7 +51,7 @@ unless you allow it with scan --online or monitor add-advisories.
 Reports
   inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json|html]
              Lists local dependencies. Save --format html output as an offline dashboard
-  import     --format sarif|cyclonedx|bun-audit|yarn-audit --input FILE [--scope NAME]
+  import     --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit --input FILE [--scope NAME]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
              [--skipped N] [--confirm-complete] [--output text|json]
@@ -102,7 +102,7 @@ Trust
 Monitoring
   status                  every project, with stale and incomplete reports
   digest                  [--days N], changes over the last 7 days by default
-  monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit|yarn-audit [--scope NAME]
+  monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit [--scope NAME]
                           [--category NAME] [--ruleset NAME] [--output text|json]
   monitor add-advisories  shows what would be sent, add --yes to allow it
   monitor schedule        --source ID --every manual|day|week|6h [--time 09:00]

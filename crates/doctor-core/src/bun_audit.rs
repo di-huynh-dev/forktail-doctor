@@ -7,10 +7,11 @@ use crate::{
     identity::{FindingIds, digest_text},
     import::{ImportContext, ParsedRun},
     input::{Limits, TextBudget},
+    installed::{Installed, Package},
     model::{Category, Completeness, Finding, FindingKey, KeyStrength, Producer, RunStatus},
     remote::HttpUrl,
     text::SafeText,
-    yarn_lock::{LOOKUP_COST, Package, YarnLock, is_in_range},
+    yarn_lock::{LOOKUP_COST, is_in_range},
 };
 
 const PRODUCER: &str = "bun audit";
@@ -29,40 +30,17 @@ pub(crate) fn parse(
         total += advisories.as_array().ok_or(SHAPE)?.len();
     }
     limits.check_results(total)?;
-    let mut ids = FindingIds::default();
-    let mut budget = TextBudget::new(limits);
-    let mut findings = Vec::with_capacity(total);
-    let mut unmatched = 0;
+    let mut collector = Collector::new(PRODUCER, context.options.lockfile.as_ref(), limits);
     for (package, advisories) in packages {
         for advisory in advisories.as_array().ok_or(SHAPE)? {
-            let affected = match &context.options.lockfile {
-                Some(lock) => affected(lock, package, advisory, &mut budget)?,
-                None => Vec::new(),
-            };
-            if affected.is_empty() {
-                unmatched += 1;
-                budget.spend(package.len())?;
-                findings.push(parse_advisory(PRODUCER, package, advisory, &mut ids)?);
-            }
-            for installed in affected {
-                limits.check_results(findings.len() + 1)?;
-                let title = advisory["title"].as_str().map_or(0, str::len);
-                budget.spend(package.len() + title)?;
-                let mut finding = parse_advisory(PRODUCER, package, advisory, &mut ids)?;
-                finding.set_package(installed);
-                findings.push(finding);
-            }
+            collector.add(package, advisory)?;
         }
     }
     let mut reasons = vec![match &context.options.lockfile {
         Some(_) => "Bun does not include fixed versions or skipped packages in this format".into(),
         None => "Bun does not include installed versions, fixed versions or skipped packages in this format".to_string(),
     }];
-    if context.options.lockfile.is_some() && unmatched > 0 {
-        reasons.push(format!(
-            "The installed version is unknown for {unmatched} advisories, because no version in the lockfile clearly matches"
-        ));
-    }
+    reasons.extend(collector.unmatched());
     Ok(vec![ParsedRun {
         producer: Producer {
             name: SafeText::new(PRODUCER),
@@ -78,23 +56,82 @@ pub(crate) fn parse(
         skipped: None,
         completeness: Completeness::Unknown,
         reasons,
-        findings,
+        findings: collector.findings,
         components: Vec::new(),
         warnings: vec![Warning::SkipCountUnknown],
     }])
 }
 
+pub(crate) struct Collector<'a> {
+    pub findings: Vec<Finding>,
+    producer: &'static str,
+    lock: Option<&'a Installed>,
+    limits: &'a Limits,
+    ids: FindingIds,
+    budget: TextBudget,
+    unmatched: usize,
+}
+
+impl<'a> Collector<'a> {
+    pub(crate) fn new(
+        producer: &'static str,
+        lock: Option<&'a Installed>,
+        limits: &'a Limits,
+    ) -> Self {
+        Self {
+            findings: Vec::new(),
+            producer,
+            lock,
+            limits,
+            ids: FindingIds::default(),
+            budget: TextBudget::new(limits),
+            unmatched: 0,
+        }
+    }
+
+    pub(crate) fn add(&mut self, package: &str, advisory: &Value) -> Result<()> {
+        let affected = match self.lock {
+            Some(lock) => affected(lock, package, advisory, &mut self.budget)?,
+            None => Vec::new(),
+        };
+        if affected.is_empty() {
+            self.unmatched += 1;
+            self.budget.spend(package.len())?;
+            let finding = parse_advisory(self.producer, package, advisory, &mut self.ids)?;
+            self.findings.push(finding);
+        }
+        for installed in affected {
+            self.limits.check_results(self.findings.len() + 1)?;
+            let title = advisory["title"].as_str().map_or(0, str::len);
+            self.budget.spend(package.len() + title)?;
+            let mut finding = parse_advisory(self.producer, package, advisory, &mut self.ids)?;
+            finding.set_package(installed);
+            self.findings.push(finding);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn unmatched(&self) -> Option<String> {
+        (self.lock.is_some() && self.unmatched > 0).then(|| {
+            format!(
+                "The installed version is unknown for {} advisories, because no version in the lockfile clearly matches",
+                self.unmatched
+            )
+        })
+    }
+}
+
 fn affected<'a>(
-    lock: &'a YarnLock,
+    lock: &'a Installed,
     package: &str,
     advisory: &Value,
     budget: &mut TextBudget,
 ) -> Result<Vec<&'a Package>> {
-    let installed = lock.installed(package);
+    let installed = lock.find(package);
     budget.spend(installed.len() * LOOKUP_COST)?;
     if installed.is_empty() {
         return Err(Error::Conflict(
-            "the report names a package that is not in the lockfile. Use the yarn.lock of the same revision",
+            "the report names a package that is not in the lockfile. Use the lockfile of the same revision",
         ));
     }
     let range = advisory["vulnerable_versions"].as_str();
@@ -230,7 +267,11 @@ mod tests {
             let mut report = report();
             report["@acme/left"][0]["vulnerable_versions"] = range.into();
             let options = ImportOptions {
-                lockfile: Some(crate::yarn_lock::lock_text(lock, "{}").unwrap()),
+                lockfile: Some(
+                    crate::yarn_lock::lock_text(lock, "{}")
+                        .unwrap()
+                        .into_installed(),
+                ),
                 ..Default::default()
             };
             let runs = import_text(&report.to_string(), ReportFormat::BunAudit, options);
@@ -254,7 +295,11 @@ mod tests {
         let advisory = json!({"id": 1, "title": "x", "vulnerable_versions": ">9999.0.0"});
         let report = json!({"left": vec![advisory; 1000]}).to_string();
         let options = ImportOptions {
-            lockfile: Some(crate::yarn_lock::lock_text(&lock, "{}").unwrap()),
+            lockfile: Some(
+                crate::yarn_lock::lock_text(&lock, "{}")
+                    .unwrap()
+                    .into_installed(),
+            ),
             ..Default::default()
         };
         let outcome = import_text(&report, ReportFormat::BunAudit, options);
