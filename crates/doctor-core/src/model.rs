@@ -215,12 +215,27 @@ pub struct Run {
     pub data: Option<AdvisoryData>,
     #[serde(default)]
     pub scope_is_exact: bool,
+    #[serde(default)]
+    pub titles_are_checked: bool,
 }
 
 pub fn scope_name(raw: &str) -> Result<SafeText> {
+    if raw.trim().is_empty() {
+        return Err(Error::InvalidRecord(
+            "a scope name cannot be blank. Give it a name, or leave out --scope to use project",
+        ));
+    }
     SafeText::exact(raw).ok_or(Error::InvalidRecord(
         "a scope name must be kept exactly, together with the part name that a report adds to it. Use at most 8192 bytes, without tabs, line breaks, control characters or web addresses that hold a password or query",
     ))
+}
+
+impl Finding {
+    pub(crate) fn hide_title(&mut self) -> bool {
+        let is_shown = self.title != self.rule_id;
+        self.title = self.rule_id.clone();
+        is_shown
+    }
 }
 
 impl Run {

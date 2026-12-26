@@ -23,8 +23,8 @@ use crate::{
     review::{Change, diff},
     schedule::Schedule,
     store::{
-        FindingFilter, Store, damaged_record, mark_noted, review::records, storage_error,
-        stored_name, to_json,
+        FindingFilter, HIDES_TITLES, Store, damaged_record, mark_noted, review::records,
+        storage_error, stored_name, to_json,
     },
 };
 
@@ -99,6 +99,8 @@ pub struct Notice {
     pub run_id: Option<RunId>,
     pub finding_id: Option<FindingId>,
     pub title: String,
+    #[serde(default)]
+    pub title_is_checked: bool,
     pub created_at: Timestamp,
 }
 
@@ -716,6 +718,7 @@ impl Store {
                 || "Reports have been incomplete more than once".into(),
                 |finding| finding.title.to_string(),
             ),
+            title_is_checked: true,
             created_at: now,
         };
         self.write(|transaction| {
@@ -738,11 +741,42 @@ impl Store {
 
     pub fn notices(&self, only_unseen: bool) -> Result<Vec<Notice>> {
         let filter = if only_unseen { "WHERE seen = 0" } else { "" };
-        records(
+        let mut notices: Vec<Notice> = records(
             &self.connection,
             &format!("SELECT record FROM notices {filter} ORDER BY seq DESC LIMIT 200"),
             [],
-        )
+        )?;
+        for notice in notices.iter_mut().filter(|notice| !notice.title_is_checked) {
+            if let (Some(run), Some(finding)) = (&notice.run_id, &notice.finding_id) {
+                notice.title = self
+                    .title_of(run, finding)?
+                    .unwrap_or_else(|| "Rule title hidden, the finding was deleted".into());
+            }
+        }
+        Ok(notices)
+    }
+
+    fn title_of(&self, run: &RunId, finding: &FindingId) -> Result<Option<String>> {
+        let stored: Option<(String, bool)> = self
+            .connection
+            .query_row(
+                &format!(
+                    "SELECT f.record, {HIDES_TITLES} FROM findings f JOIN runs r ON r.id = f.run_id
+                     WHERE f.run_id = ?1 AND f.id = ?2"
+                ),
+                params![run.as_str(), finding.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        let Some((record, hides_title)) = stored else {
+            return Ok(None);
+        };
+        let mut finding: Finding = serde_json::from_str(&record).map_err(damaged_record)?;
+        if hides_title {
+            finding.hide_title();
+        }
+        Ok(Some(finding.title.to_string()))
     }
 
     pub fn mark_notices_seen(&mut self) -> Result<()> {

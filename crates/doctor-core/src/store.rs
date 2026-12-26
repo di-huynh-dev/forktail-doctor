@@ -7,6 +7,7 @@ mod scope;
 mod trust;
 
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
     time::Duration,
@@ -23,7 +24,7 @@ use crate::{
     evidence::{Counts, Evidence, EvidenceDraft, Warning},
     identity::digest_text,
     import::ImportBatch,
-    model::{Coverage, Project, ProjectId, Run, RunId, WorkspaceId},
+    model::{Coverage, Finding, Project, ProjectId, Run, RunId, WorkspaceId},
     text::SafeText,
 };
 
@@ -33,6 +34,8 @@ pub use release::ReleaseItem;
 pub use review::NewDecision;
 
 const DATABASE: &str = "doctor.db";
+const HIDES_TITLES: &str = "(COALESCE(json_extract(r.record, '$[0].titles_are_checked'), 0) = 0
+    AND EXISTS (SELECT 1 FROM imports i WHERE i.seq = r.import_seq AND i.format = 'sarif'))";
 const DAMAGED: &str = "the local database is damaged and was left unchanged. Restore a .bak file from the data folder, or move the database away to start again";
 
 pub struct Store {
@@ -274,28 +277,37 @@ impl Store {
     }
 
     pub fn load_run(&self, project: &ProjectId, id: &RunId) -> Result<Evidence> {
-        let stored: Option<(String, String)> = self
+        let stored: Option<(String, String, bool)> = self
             .connection
             .query_row(
-                "SELECT record, components FROM runs WHERE id = ?1 AND project_id = ?2",
+                &format!(
+                    "SELECT record, components, {HIDES_TITLES} FROM runs r WHERE id = ?1 AND project_id = ?2"
+                ),
                 params![id.as_str(), project.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()
             .map_err(storage_error)?;
-        let (record, components) = stored.ok_or(Error::NotFound(
+        let (record, components, hides_titles) = stored.ok_or(Error::NotFound(
             "no such run in this project. Use history to list its runs",
         ))?;
-        let (run, coverage, warnings) = serde_json::from_str(&record).map_err(damaged_record)?;
+        let (run, coverage, mut warnings): (_, _, BTreeSet<Warning>) =
+            serde_json::from_str(&record).map_err(damaged_record)?;
         let mut statement = self
             .connection
             .prepare("SELECT record FROM findings WHERE run_id = ?1")
             .map_err(storage_error)?;
-        let findings = statement
+        let mut findings: Vec<Finding> = statement
             .query_map([id.as_str()], |row| row.get::<_, String>(0))
             .map_err(storage_error)?
             .map(|row| serde_json::from_str(&row.map_err(storage_error)?).map_err(damaged_record))
             .collect::<Result<_>>()?;
+        if hides_titles {
+            let hidden = findings.iter_mut().map(Finding::hide_title);
+            if hidden.filter(|is_hidden| *is_hidden).count() > 0 {
+                warnings.insert(Warning::TitlesHidden);
+            }
+        }
         Evidence::new(EvidenceDraft {
             run,
             coverage,
@@ -931,6 +943,81 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn titles_stored_by_an_older_version_are_hidden_but_kept() {
+        const MARKER: &str = "SYNTHETIC-MARKER-7Q";
+        const ORDINARY: &str = "Synthetic open port";
+        let dir = tempfile::tempdir().unwrap();
+        let old = Connection::open(dir.path().join(DATABASE)).unwrap();
+        old.execute_batch(include_str!("../../../fixtures/doctor-v6-titles.sql"))
+            .unwrap();
+        drop(old);
+        let mut store = Store::open(dir.path()).unwrap();
+        let records = |store: &Store| -> Vec<String> {
+            let sql = "SELECT record FROM runs UNION ALL SELECT record FROM findings
+                UNION ALL SELECT record FROM notices";
+            let mut statement = store.connection.prepare(sql).unwrap();
+            let rows = statement.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<std::result::Result<_, _>>().unwrap()
+        };
+        let before = records(&store);
+        assert!(before.iter().any(|record| record.contains(MARKER)));
+        let project = store.projects().unwrap().remove(0);
+        let report = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/titles.sarif");
+        let bytes = read_report(&report, &Limits::DEFAULT).unwrap();
+        let everything = FindingFilter {
+            limit: 10,
+            ..Default::default()
+        };
+        let import = |store: &mut Store, options: ImportOptions| {
+            let context = ImportContext {
+                root: &project.approved_root,
+                project_id: project.id.clone(),
+                imported_at: "2026-06-03T00:00:00Z".parse().unwrap(),
+                options,
+            };
+            let batch =
+                import_report(&bytes, ReportFormat::Sarif, &context, &Limits::DEFAULT).unwrap();
+            store.save_import(&project, &batch).unwrap()
+        };
+        for is_again in [false, true] {
+            if is_again {
+                assert!(import(&mut store, ImportOptions::default()).duplicate);
+            }
+            let id = store.latest_runs(&project.id).unwrap().remove(0);
+            let run = store.load_run(&project.id, &id).unwrap();
+            assert!(run.warnings().contains(&Warning::TitlesHidden));
+            let rules: Vec<_> = run.findings().iter().map(|f| f.title.as_str()).collect();
+            assert_eq!(rules, ["two-kinds", "open-port"]);
+            let notices = store.notices(false).unwrap();
+            assert_eq!(notices[0].title, "two-kinds");
+            let found = store.search(&everything).unwrap();
+            assert_eq!(found.rows.len(), 2);
+            for shown in [
+                to_json(&run).unwrap(),
+                to_json(&found).unwrap(),
+                to_json(&notices).unwrap(),
+            ] {
+                assert!(!shown.contains(MARKER), "{shown}");
+                assert!(!shown.contains(ORDINARY), "{shown}");
+            }
+            assert_eq!(records(&store), before);
+        }
+
+        let options = ImportOptions {
+            ruleset: Some("r2".into()),
+            ..Default::default()
+        };
+        let new = import(&mut store, options);
+        assert!(!new.duplicate);
+        let run = store.load_run(&project.id, &new.run_ids[0]).unwrap();
+        assert!(!run.warnings().contains(&Warning::TitlesHidden));
+        let shown = to_json(&run).unwrap();
+        assert!(shown.contains(ORDINARY) && !shown.contains(MARKER));
+        let found = store.search(&everything).unwrap();
+        assert!(to_json(&found).unwrap().contains(ORDINARY));
     }
 
     #[test]

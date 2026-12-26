@@ -325,7 +325,10 @@ mod tests {
             vec![web(), web()],
             vec![web(), unit(Category::Dependencies, "web", Some("Later"))],
             vec![unit(Category::Unknown, "web", None)],
-            vec![unit(Category::Dependencies, " ", None)],
+            vec![ExpectedUnit {
+                scope: SafeText::new(" "),
+                ..web()
+            }],
             vec![unit(Category::Container, "image", Some(" "))],
         ] {
             assert!(check_units(&units).is_err(), "{units:?}");

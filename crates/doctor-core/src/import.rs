@@ -145,8 +145,8 @@ pub fn import_report(
 }
 
 fn run_scope(run: &ParsedRun, repeat: usize, context: &ImportContext<'_>) -> Result<SafeText> {
-    let stated = context.options.scope.as_deref();
-    let mut scope = stated.unwrap_or(DEFAULT_SCOPE).to_string();
+    let stated = context.options.scope.as_deref().unwrap_or(DEFAULT_SCOPE);
+    let mut scope = scope_name(stated)?.as_str().to_string();
     if let Some(part) = &run.part {
         scope = format!("{scope} ({part})");
     }
@@ -262,6 +262,7 @@ fn build(
             input_sha256: Some(input_sha256.to_string()),
             data: None,
             scope_is_exact: true,
+            titles_are_checked: true,
         },
         coverage: vec![Coverage {
             category: parsed.category,

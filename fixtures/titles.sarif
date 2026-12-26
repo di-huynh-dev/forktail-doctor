@@ -1,0 +1,53 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "acme-all",
+          "rules": [
+            {
+              "id": "two-kinds",
+              "shortDescription": {
+                "text": "SYNTHETIC-MARKER-7Q"
+              },
+              "properties": {
+                "tags": [
+                  "secret",
+                  "misconfiguration"
+                ],
+                "security-severity": "9.8"
+              }
+            },
+            {
+              "id": "open-port",
+              "shortDescription": {
+                "text": "Synthetic open port"
+              },
+              "properties": {
+                "tags": [
+                  "misconfiguration"
+                ],
+                "security-severity": "5.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "two-kinds"
+        },
+        {
+          "ruleId": "open-port"
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "endTimeUtc": "2026-06-02T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

@@ -769,3 +769,38 @@ fn a_secret_tag_hides_the_rule_title_whatever_the_category() {
         }
     }
 }
+
+#[test]
+fn a_blank_scope_name_is_refused_everywhere() {
+    let desk = Desk::new();
+    let folder = desk.0.path().join("app");
+    let watch = ["monitor", "add-folder", "--format", "sarif", "--folder"];
+    let watch = [&watch[..], &[folder.to_str().unwrap()]].concat();
+    let plain = sarif(&[finished_run("Semgrep", None)]);
+    let with_part = sarif(&[finished_run("Semgrep", Some("js"))]);
+    for name in ["", " ", " \u{a0} "] {
+        let unit = format!("source-security={name}");
+        for output in [
+            desk.run(&["scope", "set", "--unit", &unit]),
+            desk.import_sarif(&plain, &["--scope", name]),
+            desk.import_sarif(&with_part, &["--scope", name]),
+            desk.run(&[&watch[..], &["--scope", name]].concat()),
+        ] {
+            let error = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{name:?}: {error}");
+            assert!(error.contains("scope name cannot be blank"), "{error}");
+        }
+    }
+    assert_eq!(desk.json(&["scope", "show"])["scope"], Value::Null);
+    assert!(!desk.run(&["snapshot"]).status.success());
+    assert!(!desk.text(&["monitor", "list"]).contains("src-"));
+
+    desk.declare(&["source-security=project", "source-security=my app"], &[]);
+    for extra in [&[][..], &["--scope", "my app"]] {
+        let output = desk.import_sarif(&plain, extra);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+    assert!(desk.run(&watch).status.success());
+    let (_, report) = desk.gate(&[]);
+    assert_eq!(report["assessment"]["coverage"], "complete");
+}

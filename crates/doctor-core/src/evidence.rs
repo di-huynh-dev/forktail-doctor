@@ -26,6 +26,7 @@ pub enum Warning {
     SkipCountUnknown,
     SuppressedByTool,
     ResultsExcluded,
+    TitlesHidden,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -252,6 +253,7 @@ mod tests {
                 input_sha256: None,
                 data: None,
                 scope_is_exact: true,
+                titles_are_checked: true,
             },
             coverage: vec![Coverage {
                 category: Category::SourceSecurity,

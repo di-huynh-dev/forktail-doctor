@@ -1,7 +1,7 @@
 use std::{collections::HashSet, fmt::Write, path::Path};
 
 use doctor_core::{
-    evidence::{Counts, Evidence},
+    evidence::{Counts, Evidence, Warning},
     impact,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
@@ -151,7 +151,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
             }
         }
     }
-    let notes: Vec<_> = hidden
+    let mut notes: Vec<_> = hidden
         .iter()
         .map(|(id, count)| {
             format!(
@@ -160,6 +160,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
             )
         })
         .collect();
+    notes.extend(runs.iter().filter_map(hidden_titles));
     if as_json {
         let mut outcome = Outcome::json(&json!({
             "schema_version": SCHEMA_VERSION,
@@ -416,10 +417,25 @@ pub fn report(args: &Args) -> Result<Outcome, Failure> {
     Ok(Outcome::text(text))
 }
 
+fn hidden_titles(evidence: &Evidence) -> Option<String> {
+    evidence
+        .warnings()
+        .contains(&Warning::TitlesHidden)
+        .then(|| {
+            format!(
+                "Note: {} was imported by an older version that could keep secrets in rule titles, so rule IDs are shown instead. The stored record is unchanged. Import a new report to see titles again",
+                evidence.run().id.as_str()
+            )
+        })
+}
+
 pub fn export(args: &Args) -> Result<Outcome, Failure> {
     let desk = Desk::open(args)?;
     let id = chosen_run(args, &desk)?;
-    Outcome::json(&desk.store.load_run(&desk.project.id, &id)?)
+    let evidence = desk.store.load_run(&desk.project.id, &id)?;
+    let mut outcome = Outcome::json(&evidence)?;
+    outcome.notes.extend(hidden_titles(&evidence));
+    Ok(outcome)
 }
 
 pub fn findings(args: &Args) -> Result<Outcome, Failure> {

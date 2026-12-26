@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::{
     Result,
     model::{Category, DependencyUse, Disposition, Finding, ProjectId, RunId, Severity},
-    store::{Store, damaged_record, storage_error, stored_name},
+    store::{HIDES_TITLES, Store, damaged_record, storage_error, stored_name},
     text::SafeText,
 };
 
@@ -116,7 +116,7 @@ impl Store {
         let mut statement = self
             .connection
             .prepare(&format!(
-                "SELECT f.project_id, f.run_id, r.tool, r.scope, r.revision, f.record, {disposition_now} {source}
+                "SELECT f.project_id, f.run_id, r.tool, r.scope, r.revision, f.record, {disposition_now}, {HIDES_TITLES} {source}
                  ORDER BY f.severity, f.project_id, f.no_path, f.path, f.no_line, f.line, f.id, f.run_id
                  LIMIT {} OFFSET {}",
                 filter.limit, filter.offset
@@ -132,12 +132,17 @@ impl Store {
                     row.get::<_, Option<String>>(4)?,
                     row.get::<_, String>(5)?,
                     row.get::<_, String>(6)?,
+                    row.get::<_, bool>(7)?,
                 ))
             })
             .map_err(storage_error)?
             .map(|row| {
-                let (project, run, tool, scope, revision, record, disposition) =
+                let (project, run, tool, scope, revision, record, disposition, hides_title) =
                     row.map_err(storage_error)?;
+                let mut finding: Finding = serde_json::from_str(&record).map_err(damaged_record)?;
+                if hides_title {
+                    finding.hide_title();
+                }
                 Ok(FindingRow {
                     project_id: ProjectId::parse(&project).map_err(damaged_record)?,
                     run_id: RunId::parse(&run).map_err(damaged_record)?,
@@ -146,7 +151,7 @@ impl Store {
                     revision,
                     disposition: serde_json::from_value(disposition.into())
                         .map_err(damaged_record)?,
-                    finding: serde_json::from_str(&record).map_err(damaged_record)?,
+                    finding,
                 })
             })
             .collect::<Result<_>>()?;
