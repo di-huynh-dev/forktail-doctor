@@ -778,6 +778,41 @@ mod tests {
     }
 
     #[test]
+    fn a_version_5_database_still_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE);
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(include_str!("../../../fixtures/doctor-v5.sql"))
+            .unwrap();
+        let count = |connection: &Connection| -> i64 {
+            let sql =
+                "SELECT (SELECT COUNT(*) FROM runs) * 100 + (SELECT COUNT(*) FROM decisions) * 10
+                + (SELECT COUNT(*) FROM evaluations)";
+            connection.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(count(&old), 211);
+        drop(old);
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(count(&store.connection), 211);
+        let project = store.projects().unwrap().remove(0);
+        assert_eq!(project.name.as_str(), "shop");
+        let runs = store.history(&project.id).unwrap();
+        for run in &runs {
+            let evidence = store.load_run(&project.id, &run.run.id).unwrap();
+            assert_eq!(evidence.run().status, crate::model::RunStatus::Complete);
+        }
+        assert!(store.baseline(&project.id).unwrap().is_some());
+        let id: String = store
+            .connection
+            .query_row("SELECT id FROM evaluations", [], |row| row.get(0))
+            .unwrap();
+        let (_, report) = store
+            .evaluation(&crate::model::EvaluationId::parse(&id).unwrap())
+            .unwrap();
+        assert_eq!(report.verdict, crate::review::Verdict::Block);
+    }
+
+    #[test]
     fn a_damaged_database_is_reported_and_kept() {
         let desk = desk();
         fs::create_dir_all(&desk.data).unwrap();

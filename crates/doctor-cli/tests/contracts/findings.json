@@ -1,0 +1,56 @@
+{
+  "findings": [
+    {
+      "disposition": "open",
+      "finding": {
+        "advisories": [],
+        "affected_range": null,
+        "brought_in_by": null,
+        "category": "unknown",
+        "component": null,
+        "dependency_use": "unknown",
+        "id": "f-804f1b4abbe01d27",
+        "installed_version": null,
+        "key": {
+          "strength": "weak",
+          "value": "e1347853bfa60bdf39a64d4aa10c3a86cd76839da6a3546e9601af65ed10a67d"
+        },
+        "location": {
+          "line": 42,
+          "path": "src/orders.js"
+        },
+        "original_severity": {
+          "text": "security-severity 8.6",
+          "truncated": false
+        },
+        "reference": "https://example.com/rules/sql-injection",
+        "reported_fixes": [],
+        "rule_id": {
+          "text": "sql-injection",
+          "truncated": false
+        },
+        "severity": "high",
+        "suppressed_by_tool": false,
+        "title": {
+          "text": "SQL query built from user input",
+          "truncated": false
+        }
+      },
+      "project_id": "<any>",
+      "revision": null,
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "acme-scan",
+        "truncated": false
+      }
+    }
+  ],
+  "offset": 0,
+  "schema_version": 1,
+  "total": 1,
+  "unknown_severity": 0
+}

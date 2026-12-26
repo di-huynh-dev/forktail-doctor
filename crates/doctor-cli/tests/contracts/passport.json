@@ -1,0 +1,87 @@
+{
+  "environment": {
+    "text": "production",
+    "truncated": false
+  },
+  "generated_at": "<any>",
+  "id": "<any>",
+  "projects": [
+    {
+      "blockers": [
+        "EVIDENCE_NOT_VERIFIED",
+        "NO_DEPLOYMENT_DATA"
+      ],
+      "coverage_gaps": [],
+      "decision": {
+        "baseline": null,
+        "checks": [
+          {
+            "category": "source_security",
+            "provenance": "user_stated",
+            "run_id": "<any>",
+            "scope": {
+              "text": "project",
+              "truncated": false
+            },
+            "tool": {
+              "text": "Semgrep",
+              "truncated": false
+            },
+            "usable": true
+          }
+        ],
+        "evaluated_at": "<any>",
+        "evidence": [
+          "<any>"
+        ],
+        "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expected_revision_source": "user_stated",
+        "gaps": [],
+        "not_covered": [
+          "secrets",
+          "dependencies",
+          "container",
+          "infrastructure"
+        ],
+        "notes": [],
+        "policy": {
+          "enforced": false,
+          "exceptions": [
+            "accepted_risk",
+            "false_positive"
+          ],
+          "max_age_hours": 24,
+          "name": "security",
+          "required_categories": [
+            "source_security"
+          ],
+          "version": 1
+        },
+        "snapshot": "<any>",
+        "verdict": "pass",
+        "violations": []
+      },
+      "deployed_at": null,
+      "deployed_target": null,
+      "deployment": "no_data",
+      "deployment_link": null,
+      "deployment_provider": null,
+      "deployment_verified": false,
+      "evaluation": "<any>",
+      "exceptions": [],
+      "fixes": [],
+      "name": {
+        "text": "app",
+        "truncated": false
+      },
+      "project_id": "<any>"
+    }
+  ],
+  "ready": false,
+  "release": {
+    "text": "v1",
+    "truncated": false
+  },
+  "schema_version": 1,
+  "statement": "This passport records the evidence available when it was made. It is not a certification"
+}

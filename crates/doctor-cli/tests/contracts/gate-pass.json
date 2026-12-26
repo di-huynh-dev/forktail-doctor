@@ -1,0 +1,51 @@
+{
+  "baseline": null,
+  "checks": [
+    {
+      "category": "source_security",
+      "provenance": "user_stated",
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "Semgrep",
+        "truncated": false
+      },
+      "usable": true
+    }
+  ],
+  "evaluated_at": "<any>",
+  "evaluation": "<any>",
+  "evidence": [
+    "<any>"
+  ],
+  "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expected_revision_source": "user_stated",
+  "gaps": [],
+  "not_covered": [
+    "secrets",
+    "dependencies",
+    "container",
+    "infrastructure"
+  ],
+  "notes": [],
+  "policy": {
+    "enforced": false,
+    "exceptions": [
+      "accepted_risk",
+      "false_positive"
+    ],
+    "max_age_hours": 24,
+    "name": "security",
+    "required_categories": [
+      "source_security"
+    ],
+    "version": 1
+  },
+  "schema_version": 1,
+  "snapshot": "<any>",
+  "verdict": "pass",
+  "violations": []
+}

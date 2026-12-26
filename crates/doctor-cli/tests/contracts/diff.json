@@ -1,0 +1,151 @@
+{
+  "base": "<any>",
+  "findings": [
+    {
+      "ambiguous": false,
+      "change": "new",
+      "finding": {
+        "advisories": [],
+        "affected_range": null,
+        "brought_in_by": null,
+        "category": "source_security",
+        "component": null,
+        "dependency_use": "unknown",
+        "id": "f-78f3caa86d7fe2fd",
+        "installed_version": null,
+        "key": {
+          "strength": "strong",
+          "value": "794ca7bfec282f94aa675c235a4b060a44e9c05352f68c9277b9622a5004b1b3"
+        },
+        "location": {
+          "line": 3,
+          "path": "src/a.ts"
+        },
+        "original_severity": {
+          "text": "security-severity 9.8",
+          "truncated": false
+        },
+        "reference": null,
+        "reported_fixes": [],
+        "rule_id": {
+          "text": "added",
+          "truncated": false
+        },
+        "severity": "critical",
+        "suppressed_by_tool": false,
+        "title": {
+          "text": "added",
+          "truncated": false
+        }
+      },
+      "reason": null,
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "Semgrep",
+        "truncated": false
+      }
+    },
+    {
+      "ambiguous": false,
+      "change": "persistent",
+      "finding": {
+        "advisories": [],
+        "affected_range": null,
+        "brought_in_by": null,
+        "category": "source_security",
+        "component": null,
+        "dependency_use": "unknown",
+        "id": "f-55fa778dc885d5c2",
+        "installed_version": null,
+        "key": {
+          "strength": "strong",
+          "value": "3c433a5eaedd011ac42750ac0e9042a3e1f247ca28385695cfb3ad811d988cb0"
+        },
+        "location": {
+          "line": 3,
+          "path": "src/a.ts"
+        },
+        "original_severity": {
+          "text": "security-severity 5",
+          "truncated": false
+        },
+        "reference": null,
+        "reported_fixes": [],
+        "rule_id": {
+          "text": "kept",
+          "truncated": false
+        },
+        "severity": "medium",
+        "suppressed_by_tool": false,
+        "title": {
+          "text": "kept",
+          "truncated": false
+        }
+      },
+      "reason": null,
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "Semgrep",
+        "truncated": false
+      }
+    },
+    {
+      "ambiguous": false,
+      "change": "absent_from_comparable",
+      "finding": {
+        "advisories": [],
+        "affected_range": null,
+        "brought_in_by": null,
+        "category": "source_security",
+        "component": null,
+        "dependency_use": "unknown",
+        "id": "f-44fe71b367b64a0d",
+        "installed_version": null,
+        "key": {
+          "strength": "strong",
+          "value": "04e2905a3a350d44a51751617ae83daa8e2457f4f0320642b6cd09f8235d9718"
+        },
+        "location": {
+          "line": 3,
+          "path": "src/a.ts"
+        },
+        "original_severity": {
+          "text": "security-severity 8",
+          "truncated": false
+        },
+        "reference": null,
+        "reported_fixes": [],
+        "rule_id": {
+          "text": "gone",
+          "truncated": false
+        },
+        "severity": "high",
+        "suppressed_by_tool": false,
+        "title": {
+          "text": "gone",
+          "truncated": false
+        }
+      },
+      "reason": null,
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "Semgrep",
+        "truncated": false
+      }
+    }
+  ],
+  "head": "<any>",
+  "schema_version": 1
+}
