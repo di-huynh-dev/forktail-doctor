@@ -15,7 +15,24 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm generate
+      - name: Check committed TypeScript bindings
+        shell: bash
+        run: test -z "$(git status --porcelain -- packages/types/src/generated)"
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
       - run: cargo +stable fmt --all --check
-      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo +stable clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo +stable test --workspace --locked
       - run: cargo +stable build --release --locked
+      - run: cargo +stable check --locked -p doctor-cli --no-default-features
+      - if: runner.os == 'Linux'
+        run: pnpm --filter @doctor/web exec playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: pnpm test:e2e

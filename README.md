@@ -1,14 +1,16 @@
 # Forktail Doctor
 
-A local-first Rust library and CLI for reviewing security reports made by other tools. It can run the scanners you already have with one command, keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It has no detection rules of its own.
+A local-first Rust SDK, CLI and web dashboard for reviewing security reports made by other tools. It can run the scanners you already have with one command, keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It has no detection rules of its own.
 
 It works offline and needs no account. Two features use the network, `scan --online` and an advisory lookup. Both stay off until you allow them.
 
 ## Quick start
 
-Install stable Rust with Cargo, then run these commands from the workspace root.
+Building the dashboard from source requires stable Rust, Node.js 24 and pnpm 11.25.0. Run these commands from the workspace root. The resulting executable embeds the dashboard and needs no Node.js runtime.
 
 ```sh
+pnpm install --frozen-lockfile
+pnpm build
 cargo build --release --locked
 alias forktail-doctor="$PWD/target/release/forktail-doctor"
 
@@ -70,7 +72,7 @@ What happens to your project:
 forktail-doctor web
 ```
 
-Open the address that it prints. The page has four views: an overview with the open issues of each area and what to do first, all issues with search and filters, the history of checks, and what was not scanned. It shows results from `scan` and from imported reports, and it loads new results when you return to the tab.
+Open the private address printed in the terminal. Use **Projects** to switch repositories, **Overview** to see priorities, **Findings** to filter and inspect a report, **Coverage** to identify gaps and **History** to compare checks. Press Cmd+K or Ctrl+K to jump between views and projects. The dashboard loads saved results when you return to the tab. Refresh also reloads scope and policy data. Neither action runs a scan.
 
 Overview and Coverage show usable scopes against the declared total for each area. A missing scope stays visible even when another scope has a complete report. Report age and advisory data age are evaluated separately. Coverage shows the advisory source, revision, publication and acquisition times when available.
 
@@ -335,17 +337,45 @@ JSON output carries `schema_version` 1. Readers should ignore fields they do not
 
 ## Development
 
-- [doctor-core](crates/doctor-core) exposes the reusable inspection API.
-- [doctor-cli](crates/doctor-cli) builds the `forktail-doctor` executable.
+The Cargo workspace contains [doctor-core](crates/doctor-core) for evidence and policy, the [Rust SDK](crates/doctor-sdk) for reading reports, [doctor-api](crates/doctor-api) for the loopback Axum service and [doctor-cli](crates/doctor-cli) for the executable. The SDK guide includes a Rust example and a Tauri integration sketch.
+
+The pnpm workspace uses Turborepo. [The React app](apps/web) consumes the shared [API clients](packages/api-client), [generated TypeScript contract](packages/types), [UI components](packages/ui) and [theme tokens](packages/design-tokens). Vite emits relative asset URLs so the page works under the random session path. The offline inventory export is independent of the web app.
+
+### Local development
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-cargo build --release --locked
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-Direct dependencies: serde, serde_json, sha2, base64 and ureq (MIT OR Apache-2.0), aws-lc-rs (ISC AND (Apache-2.0 OR ISC)), rusqlite (MIT) with bundled SQLite (public domain), jiff (Unlicense OR MIT), and semver (MIT OR Apache-2.0). CI runs on Linux, macOS and Windows.
+The development server uses generated sample reports from a temporary database. To see your saved reports, build the frontend and run the embedded server instead. Repeat both commands after changing frontend code. The generated bundle in `apps/web/dist` stays out of Git.
+
+```sh
+pnpm build
+cargo run --locked -p doctor-cli -- web
+```
+
+For a Rust-only CLI without the web command, skip npm dependencies and run `cargo build --locked --release -p doctor-cli --no-default-features`.
+
+### Checks
+
+Regenerate and commit the output of `pnpm generate` whenever the SDK report types change. The optional `bindings` feature uses ts-rs. CI checks the generated files for drift.
+
+```sh
+pnpm generate
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --release --locked
+pnpm --filter @doctor/web exec playwright install chromium
+pnpm test:e2e
+```
+
+Playwright exercises the embedded dashboard with synthetic reports. To use a locally installed Google Chrome, set `DOCTOR_BROWSER=chrome` instead of installing Chromium. CI runs the Rust and frontend checks on Linux, macOS and Windows and the browser test on Linux.
 
 ## License
 
