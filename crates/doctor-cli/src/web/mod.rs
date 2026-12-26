@@ -1,5 +1,5 @@
 use doctor_api::{Assets, Server};
-use doctor_core::{Error, identity::random_token};
+use doctor_core::Error;
 use forktail_doctor_sdk::Doctor;
 use std::{
     io::{self, Write},
@@ -37,12 +37,12 @@ pub fn web(args: &Args) -> Result<Outcome, Failure> {
     let place = preselected(args, &store)?;
     let failed = |error: io::Error| Failure::from(Error::Io(error.kind()));
     let assets = Assets {
-        html: include_str!("index.html"),
-        script: include_str!("app.js"),
-        styles: include_str!("style.css"),
+        html: include_str!("../../../../apps/web/dist/index.html"),
+        script: include_str!("../../../../apps/web/dist/app.js"),
+        styles: include_str!("../../../../apps/web/dist/style.css"),
         icon: include_str!("../dashboard/mark.svg"),
     };
-    let server = Server::bind(port, store, random_token()?, assets)
+    let server = Server::bind(port, store, assets)
         .map_err(|error| Failure::about(&format!("port {port}"), Error::Io(error.kind())))?;
     let mut stdout = io::stdout();
     writeln!(

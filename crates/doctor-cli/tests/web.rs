@@ -362,17 +362,27 @@ fn what_a_scan_learned_about_the_project_shapes_the_steps() {
 }
 
 #[test]
-fn text_from_reports_is_never_used_as_markup() {
-    let script = include_str!("../src/web/app.js");
-    for name in [
-        "innerHTML",
-        "outerHTML",
-        "insertAdjacentHTML",
-        "document.write",
-        "eval(",
-    ] {
-        assert!(!script.contains(name), "{name}");
+fn bundled_web_assets_are_relative_to_the_private_address() {
+    let desk = Desk::new();
+    let server = desk.serve();
+    let (_, header, html) = server.get("");
+    assert!(!html.contains("DOCTOR_STYLE_NONCE"));
+    let nonce = html
+        .split_once("nonce=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(header.contains(&format!("'nonce-{nonce}'")));
+    assert!(!header.contains("unsafe-inline"));
+    assert!(!server.get("").2.contains(nonce));
+    assert_ne!(nonce, server.token);
+    for file in ["app.js", "style.css", "icon.svg"] {
+        assert!(html.contains(&format!("\"./{file}\"")));
+        assert!(!server.get(file).2.is_empty());
     }
+    assert_eq!(server.get("assets/unknown.js").0, 404);
 }
 
 #[test]

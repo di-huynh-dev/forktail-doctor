@@ -5,6 +5,7 @@ use axum::{
     http::{HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use doctor_core::identity::random_token;
 use forktail_doctor_sdk::{Doctor, Error};
 use hyper_util::{
     rt::{TokioIo, TokioTimer},
@@ -31,6 +32,27 @@ struct App {
     hosts: [String; 2],
     root: String,
     assets: Assets,
+}
+
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+fn index(html: &str) -> Response {
+    // Radix inserts a style element when a modal locks scrolling. Allow only
+    // styles carrying a fresh page nonce, independent of the session URL.
+    let Ok(nonce) = random_token() else {
+        return refuse(StatusCode::INTERNAL_SERVER_ERROR, "Could not open the page");
+    };
+    let policy = CSP.replace(
+        "style-src 'self'",
+        &format!("style-src 'self' 'nonce-{nonce}'"),
+    );
+    let mut response =
+        axum::response::Html(html.replace("DOCTOR_STYLE_NONCE", &nonce)).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&policy).expect("hex nonce"),
+    );
+    response
 }
 
 fn refuse(code: StatusCode, message: &str) -> Response {
@@ -66,7 +88,7 @@ async fn answer(app: Arc<App>, request: Request) -> Response {
         );
     }
     let project = match page {
-        "" => return asset("text/html; charset=utf-8", app.assets.html),
+        "" => return index(app.assets.html),
         "app.js" => return asset("text/javascript; charset=utf-8", app.assets.script),
         "style.css" => return asset("text/css; charset=utf-8", app.assets.styles),
         "icon.svg" => return asset("image/svg+xml", app.assets.icon),
@@ -107,15 +129,15 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("cross-origin-resource-policy", "same-origin"),
-        (
-            "content-security-policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-        ),
     ] {
         response
             .headers_mut()
             .insert(name, HeaderValue::from_static(value));
     }
+    response
+        .headers_mut()
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(CSP));
     response
 }
 
@@ -125,10 +147,11 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn bind(port: u16, doctor: Doctor, token: String, assets: Assets) -> io::Result<Self> {
+    pub fn bind(port: u16, doctor: Doctor, assets: Assets) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
+        let token = random_token().map_err(io::Error::other)?;
         let app = Arc::new(App {
             doctor: Mutex::new(doctor),
             hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],

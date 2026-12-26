@@ -1,0 +1,8 @@
+{
+  "globalDependencies": ["tsconfig.json"],
+  "tasks": {
+    "build": { "dependsOn": ["typecheck", "^build"], "outputs": ["dist/**"] },
+    "typecheck": { "dependsOn": ["^typecheck"] },
+    "test": { "dependsOn": ["^typecheck"] }
+  }
+}

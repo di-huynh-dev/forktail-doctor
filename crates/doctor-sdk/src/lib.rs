@@ -6,7 +6,16 @@ mod report;
 mod types;
 
 use doctor_core::store::Store;
-pub use doctor_core::{Error, Result};
+pub use doctor_core::{
+    Error, Result,
+    assessment::{Assessment, Freshness, ScopeCoverage, UnitResult, UnitState, UnitTotals},
+    evidence::Counts,
+    model::{AdvisoryData, Category, DependencyUse, Disposition, FindingId, Origin, Severity},
+    plan::{Step, StepKind, Target, TargetSource},
+    policy::Policy,
+    review::{Change, Reason, Verdict},
+    scan::ScanState,
+};
 use std::path::Path;
 pub use types::*;
 

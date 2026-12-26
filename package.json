@@ -1,0 +1,20 @@
+{
+  "name": "forktail-doctor",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm build && cargo build --locked -p doctor-cli && pnpm --filter @doctor/web dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check apps packages",
+    "test": "turbo run test",
+    "test:e2e": "pnpm build && cargo build --locked -p doctor-cli && pnpm --filter @doctor/web test:e2e",
+    "generate": "cargo run --locked -p forktail-doctor-sdk --features bindings --example bindings"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "turbo": "^2",
+    "typescript": "~6.0.3",
+    "vitest": "^4"
+  }
+}

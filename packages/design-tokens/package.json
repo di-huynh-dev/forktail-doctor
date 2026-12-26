@@ -1,0 +1,5 @@
+{
+  "name": "@doctor/design-tokens",
+  "private": true,
+  "exports": "./src/theme.css"
+}

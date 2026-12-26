@@ -1,0 +1,15 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!!**/generated",
+      "!!**/node_modules",
+      "!!**/test-results",
+      "!!**/.turbo"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 105 },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "linter": { "rules": { "preset": "recommended", "style": { "noDescendingSpecificity": "off" } } }
+}

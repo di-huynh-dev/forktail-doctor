@@ -1,13 +1,8 @@
 use std::collections::BTreeMap;
 
-use doctor_core::{
-    assessment::{Assessment, Freshness},
-    evidence::Counts,
-    model::{AdvisoryData, Category, DependencyUse, Disposition, FindingId, Origin, Severity},
-    plan::Step,
-    policy::Policy,
-    review::{Change, Reason, Verdict},
-    scan::ScanState,
+use crate::{
+    AdvisoryData, Assessment, Category, Change, Counts, DependencyUse, Disposition, FindingId,
+    Freshness, Origin, Policy, Reason, ScanState, Severity, Step, Verdict,
 };
 use jiff::Timestamp;
 use serde::Serialize;

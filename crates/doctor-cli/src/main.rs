@@ -21,7 +21,18 @@ use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 use args::Args;
 use output::{Failure, Outcome};
 
-const HELP: &str = "Forktail Doctor
+fn help() -> String {
+    let web = if cfg!(feature = "web") {
+        "Web app
+  web        [--port N]
+             Shows the stored results in your browser, for reading only. It answers only
+             on this computer, at an address that changes every time. Stop it with Ctrl+C
+
+"
+    } else {
+        ""
+    };
+    format!("Forktail Doctor
 
 Usage: forktail-doctor inspect [DIRECTORY]
        forktail-doctor COMMAND [OPTIONS]
@@ -31,12 +42,7 @@ inspect lists root manifests and checks for a .git marker. No security checks ar
 Inventory reads a local Yarn Classic lockfile. Nothing is sent over the network
 unless you allow it with scan --online or monitor add-advisories.
 
-Web app
-  web        [--port N]
-             Shows the stored results in your browser, for reading only. It answers only
-             on this computer, at an address that changes every time. Stop it with Ctrl+C
-
-Scan
+{web}Scan
   scan       [--online | --offline] [--rules PATH] [--all] [--timeout SECONDS]
              [--format text|json]
              Runs the security tools installed on this computer, keeps their results and
@@ -116,7 +122,8 @@ Cleanup
 Every command takes --project DIRECTORY and --data-dir DIRECTORY. Most take --format text|json.
 
 Exit codes: 0 done or policy passed, 1 file or storage failure, 2 invalid input,
-3 policy violation, 4 not enough evidence to decide";
+3 policy violation, 4 not enough evidence to decide")
+}
 
 type Command = fn(&Args) -> Result<Outcome, Failure>;
 
@@ -545,8 +552,8 @@ fn main() -> ExitCode {
         Some("--version" | "-V") if args.len() == 0 => {
             println!("Forktail Doctor {}", env!("CARGO_PKG_VERSION"))
         }
-        Some("--help" | "-h") if args.len() == 0 => println!("{HELP}"),
-        None if command.is_none() => println!("{HELP}"),
+        Some("--help" | "-h") if args.len() == 0 => println!("{}", help()),
+        None if command.is_none() => println!("{}", help()),
         _ => {
             let words: Vec<_> = args.collect();
             if asks_for_json(&words, "--format") || asks_for_json(&words, "--output") {
@@ -557,7 +564,7 @@ fn main() -> ExitCode {
                 };
                 return ExitCode::from(failure.report(true));
             }
-            eprintln!("{HELP}");
+            eprintln!("{}", help());
             return ExitCode::from(2);
         }
     }

@@ -1,0 +1,109 @@
+import type { Category, Counts, CoverageRow, FindingRow, Severity, Step } from "@doctor/types";
+export const levels: Severity[] = ["critical", "high", "medium", "low", "info", "unknown"];
+export const categories: Record<Category, string> = {
+  dependencies: "Dependencies",
+  source_security: "Source code",
+  secrets: "Secrets",
+  container: "Containers",
+  infrastructure: "Infrastructure",
+  unknown: "Other",
+  code_quality: "Code quality",
+};
+const labels: Record<string, string> = {
+  ...categories,
+  unknown: "Unrated",
+  verified_fixed: "Marked as fixed",
+  ignored_by_tool: "Ignored by tool",
+  development: "Development only",
+  unconfirmed: "Checked, not confirmed",
+  incomplete: "Partly checked",
+  not_evaluated: "Outside policy",
+};
+export function label(value: string) {
+  if (Object.hasOwn(labels, value)) return labels[value];
+  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+}
+export const time = (at?: string | null) =>
+  at
+    ? new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
+    : "No checks yet";
+export const total = (counts?: Counts | null) =>
+  levels.reduce((sum, key) => sum + (counts?.[key] ?? 0), 0);
+export function coverageLabel(row: CoverageRow) {
+  if (row.scope_state) return label(row.scope_state);
+  if (row.state === "failed") return "Failed";
+  if (row.data_freshness === "stale") return "Advisory data expired";
+  if (row.data_freshness === "unknown") return "Advisory age unknown";
+  if (row.is_old) return "Report expired";
+  return label(row.state);
+}
+export function gap(row: CoverageRow) {
+  return (
+    !row.scope_state &&
+    (row.is_old || ["not_scanned", "failed", "incomplete", "unconfirmed"].includes(row.state))
+  );
+}
+export function stepTitle(step: Step) {
+  const subject = [step.subject, step.installed].filter(Boolean).join(" ");
+  if (step.kind === "update_package") {
+    if (!step.target) return `Replace or review ${subject}`;
+    return (
+      "Update " +
+      subject +
+      " to " +
+      (step.target.version
+        ? `${step.target.version} or later`
+        : `a version later than ${step.target.later_than}`)
+    );
+  }
+  if (step.kind === "remove_secret") return `Revoke and remove the secret reported by ${subject}`;
+  if (step.kind === "check_public_key") return `Check the public key reported by ${subject}`;
+  return `Review ${subject}`;
+}
+export function stepNotes(step: Step) {
+  return [
+    step.dependency_use !== "unknown" && label(step.dependency_use),
+    step.brought_in_by && step.brought_in_by !== step.subject && `Via ${step.brought_in_by}`,
+    step.exposed_at && `${step.exposed_at} opens the development server to the network`,
+    step.target?.is_major && "May include breaking changes",
+    step.target?.source === "outside_affected_range" &&
+      "Inferred from the affected range. Confirm release availability.",
+    step.kind === "update_package" &&
+      step.without_target > 0 &&
+      `No reported fix for ${step.without_target} result(s)`,
+    step.kind === "check_public_key" &&
+      "Check the provider's restrictions before revoking a public key.",
+    ...step.advisories.slice(0, 3),
+    ...step.places.slice(0, 3),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+export const filters = ["severity", "category", "status", "change", "use"] as const;
+export function matches(row: FindingRow, params: URLSearchParams) {
+  if (params.get("active") === "1" && !row.is_open) return false;
+  if (filters.some((key) => params.get(key) && row[key] !== params.get(key))) return false;
+  const q = params.get("q")?.trim().toLowerCase();
+  return (
+    !q ||
+    [
+      row.title,
+      row.package,
+      row.rule,
+      row.place,
+      row.installed,
+      row.brought_in_by,
+      row.scope,
+      row.tool,
+      ...row.advisories,
+    ]
+      .join("\n")
+      .toLowerCase()
+      .includes(q)
+  );
+}
+export function link(view: string, project: string, values: Record<string, string> = {}) {
+  const params = new URLSearchParams(values);
+  if (project) params.set("project", project);
+  return `#${view}${params.size ? `?${params}` : ""}`;
+}
