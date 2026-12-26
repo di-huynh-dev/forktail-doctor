@@ -54,6 +54,7 @@ string_ids!(
     SourceId,
     TrustedKeyId,
     EvaluationId,
+    ScopeId,
 );
 
 fn is_valid_id(raw: &str) -> bool {
@@ -98,6 +99,18 @@ pub enum DependencyUse {
     Development,
     #[default]
     Unknown,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Origin {
+    #[default]
+    Imported,
+    Provider,
+    Doctor,
 }
 
 impl Category {
@@ -163,6 +176,14 @@ pub struct Producer {
     pub version: Option<SafeText>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdvisoryData {
+    pub source: SafeText,
+    pub revision: Option<SafeText>,
+    pub published_at: Option<Timestamp>,
+    pub acquired_at: Option<Timestamp>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Project {
     pub id: ProjectId,
@@ -186,6 +207,12 @@ pub struct Run {
     pub status: RunStatus,
     #[serde(default)]
     pub attestation: Option<Attestation>,
+    #[serde(default)]
+    pub origin: Origin,
+    #[serde(default)]
+    pub input_sha256: Option<String>,
+    #[serde(default)]
+    pub data: Option<AdvisoryData>,
 }
 
 impl Run {

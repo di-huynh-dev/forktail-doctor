@@ -3,6 +3,7 @@ mod monitor;
 mod query;
 mod release;
 mod review;
+mod scope;
 mod trust;
 
 use std::{
@@ -792,14 +793,19 @@ mod tests {
         };
         assert_eq!(count(&old), 211);
         drop(old);
-        let store = Store::open(dir.path()).unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        assert!(dir.path().join("doctor.v5.bak").exists());
         assert_eq!(count(&store.connection), 211);
         let project = store.projects().unwrap().remove(0);
+        assert_eq!(store.scope(&project.id).unwrap(), None);
         assert_eq!(project.name.as_str(), "shop");
         let runs = store.history(&project.id).unwrap();
         for run in &runs {
             let evidence = store.load_run(&project.id, &run.run.id).unwrap();
-            assert_eq!(evidence.run().status, crate::model::RunStatus::Complete);
+            let run = evidence.run();
+            assert_eq!(run.status, crate::model::RunStatus::Complete);
+            assert_eq!(run.origin, crate::model::Origin::Imported);
+            assert_eq!((&run.input_sha256, &run.data), (&None, &None));
         }
         assert!(store.baseline(&project.id).unwrap().is_some());
         let id: String = store
@@ -810,6 +816,47 @@ mod tests {
             .evaluation(&crate::model::EvaluationId::parse(&id).unwrap())
             .unwrap();
         assert_eq!(report.verdict, crate::review::Verdict::Block);
+        store.delete_history(&project.id, None).unwrap();
+        assert!(store.projects().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_declared_scope_is_kept_until_the_project_is_forgotten() {
+        use crate::assessment::ExpectedUnit;
+        let desk = desk();
+        let project = &desk.project;
+        let mut store = Store::open(&desk.data).unwrap();
+        let unit = |scope: &str| ExpectedUnit {
+            category: Category::Dependencies,
+            scope: SafeText::new(scope),
+            excluded: None,
+        };
+        let time = |text: &str| text.parse::<Timestamp>().unwrap();
+        let (first_day, second_day) = (time("2026-01-01T00:00:00Z"), time("2026-01-02T00:00:00Z"));
+        assert!(store.set_scope(project, vec![], first_day).is_err());
+        assert_eq!(store.scope(&project.id).unwrap(), None);
+        let units = vec![unit("web"), unit("api")];
+        let first = store.set_scope(project, units.clone(), first_day).unwrap();
+        let second = store
+            .set_scope(project, vec![unit("web")], second_day)
+            .unwrap();
+        assert_ne!(first.id, second.id);
+        let again = store.set_scope(project, units, second_day).unwrap();
+        assert_ne!(first.id, again.id);
+        drop(store);
+        let mut store = Store::open(&desk.data).unwrap();
+        assert_eq!(store.scope(&project.id).unwrap(), Some(again.clone()));
+        assert_eq!(
+            store.scope_history(&project.id).unwrap(),
+            [again, second, first.clone()]
+        );
+        let earlier = store.scope_at(&project.id, first_day).unwrap();
+        assert_eq!(earlier, Some(first));
+        let cutoff = Some(time("2026-06-01T00:00:00Z"));
+        store.delete_history(&project.id, cutoff).unwrap();
+        assert_eq!(store.scope_history(&project.id).unwrap().len(), 3);
+        store.delete_history(&project.id, None).unwrap();
+        assert!(store.scope_history(&project.id).unwrap().is_empty());
     }
 
     #[test]

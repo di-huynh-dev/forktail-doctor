@@ -5,11 +5,11 @@ use jiff::Timestamp;
 use crate::{
     Error, Result, bun_audit, cyclonedx,
     evidence::{Evidence, EvidenceDraft, Warning},
-    identity::{digest, digest_text},
+    identity::{digest, digest_text, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
     model::{
-        Category, Completeness, Component, Coverage, Finding, Producer, ProjectId, Revision,
-        RevisionConfidence, Run, RunId, RunStatus,
+        Category, Completeness, Component, Coverage, Finding, Origin, Producer, ProjectId,
+        Revision, RevisionConfidence, Run, RunId, RunStatus,
     },
     sarif,
     text::SafeText,
@@ -118,6 +118,7 @@ pub fn import_report(
         ReportFormat::YarnAudit => yarn_audit::parse(bytes, context, limits)?,
     };
     let key = import_key(bytes, format, context);
+    let input_sha256 = sha256_hex(bytes.as_slice());
     let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
     let runs = parsed
         .into_iter()
@@ -126,7 +127,7 @@ pub fn import_report(
             let slot = (run.producer.name.to_string(), run.part.clone());
             let count = slots.entry(slot).or_default();
             *count += 1;
-            build(run, index, *count, &key, context)
+            build(run, index, *count, &key, &input_sha256, context)
         })
         .collect::<Result<_>>()?;
     Ok(ImportBatch {
@@ -181,6 +182,7 @@ fn build(
     index: usize,
     repeat: usize,
     key: &str,
+    input_sha256: &str,
     context: &ImportContext<'_>,
 ) -> Result<Evidence> {
     let options = &context.options;
@@ -241,6 +243,9 @@ fn build(
             imported_at: context.imported_at,
             status: parsed.status,
             attestation: options.attestation.clone(),
+            origin: Origin::Imported,
+            input_sha256: Some(input_sha256.to_string()),
+            data: None,
         },
         coverage: vec![Coverage {
             category: parsed.category,

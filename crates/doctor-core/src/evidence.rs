@@ -248,6 +248,9 @@ mod tests {
                 imported_at: "2026-06-01T00:00:00Z".parse().unwrap(),
                 status: RunStatus::Complete,
                 attestation: None,
+                origin: Origin::Imported,
+                input_sha256: None,
+                data: None,
             },
             coverage: vec![Coverage {
                 category: Category::SourceSecurity,

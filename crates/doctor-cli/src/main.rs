@@ -6,6 +6,7 @@ mod net;
 mod output;
 mod release;
 mod review;
+mod scope;
 mod trust;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -41,6 +42,9 @@ Reports
   providers  data sources, licenses and attribution
 
 Review
+  scope set  --unit CATEGORY=SCOPE... [--exclude CATEGORY=SCOPE... --reason TEXT]
+             the parts of the project that must be checked
+  scope show
   decide     --finding ID --disposition NAME [--reason TEXT] [--expires TIME] [--actor NAME]
   snapshot   [--run ID]..., or the latest run of each tool and scope
   baseline   [--snapshot ID]
@@ -298,6 +302,18 @@ const COMMANDS: &[Entry] = &[
         switches: &["--show-links"],
     },
     Entry {
+        name: "scope set",
+        run: scope::set,
+        options: &["--project", "--unit", "--exclude", "--reason", "--format"],
+        switches: &[],
+    },
+    Entry {
+        name: "scope show",
+        run: scope::show,
+        options: &["--project", "--format"],
+        switches: &[],
+    },
+    Entry {
         name: "trust add",
         run: trust::add,
         options: &[
@@ -444,7 +460,7 @@ fn main() -> ExitCode {
     let command = args.next();
     let name = command.as_deref().and_then(|s| s.to_str());
     let full_name = match name {
-        Some(group @ ("monitor" | "trust")) => args
+        Some(group @ ("monitor" | "scope" | "trust")) => args
             .next()
             .map(|action| format!("{group} {}", action.to_string_lossy())),
         _ => name.map(str::to_string),
