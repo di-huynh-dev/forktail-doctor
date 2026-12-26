@@ -1,12 +1,19 @@
-use std::collections::BTreeSet;
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
-    model::{Category, ScopeId},
+    evidence::Evidence,
+    model::{Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId},
+    policy::Policy,
+    review::{ExpectedRevision, GateInput, Reason},
     text::SafeText,
+    trust,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +60,205 @@ pub fn check_units(units: &[ExpectedUnit]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UnitState {
+    Completed,
+    Partial,
+    Indeterminate,
+    Failed,
+    Missing,
+    Excluded,
+    NotEvaluated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Freshness {
+    Current,
+    Stale,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ScopeCoverage {
+    Unknown,
+    Incomplete,
+    Complete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitResult {
+    pub category: Category,
+    pub scope: SafeText,
+    pub state: UnitState,
+    pub freshness: Option<Freshness>,
+    pub provenance: Option<Provenance>,
+    pub reasons: Vec<Reason>,
+    pub runs: Vec<RunId>,
+    pub note: Option<SafeText>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitTotals {
+    pub expected: u64,
+    pub completed: u64,
+    pub excluded: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assessment {
+    pub scope: Option<ScopeId>,
+    pub coverage: ScopeCoverage,
+    pub totals: BTreeMap<Category, UnitTotals>,
+    pub units: Vec<UnitResult>,
+}
+
+struct Candidate<'a> {
+    evidence: &'a Evidence,
+    state: UnitState,
+}
+
+pub(crate) fn assess(
+    scope: Option<&ExpectedScope>,
+    input: &GateInput<'_>,
+    policy: &Policy,
+) -> Assessment {
+    let units: Vec<_> = scope
+        .into_iter()
+        .flat_map(|scope| &scope.units)
+        .map(|unit| assess_unit(unit, input, policy))
+        .collect();
+    let mut totals: BTreeMap<Category, UnitTotals> = BTreeMap::new();
+    for unit in &units {
+        match unit.state {
+            UnitState::NotEvaluated => {}
+            UnitState::Excluded => totals.entry(unit.category).or_default().excluded += 1,
+            state => {
+                let total = totals.entry(unit.category).or_default();
+                total.expected += 1;
+                total.completed += u64::from(state == UnitState::Completed);
+            }
+        }
+    }
+    let coverage = if totals.values().all(|total| total.expected == 0) {
+        ScopeCoverage::Unknown
+    } else if totals
+        .values()
+        .all(|total| total.completed == total.expected)
+    {
+        ScopeCoverage::Complete
+    } else {
+        ScopeCoverage::Incomplete
+    };
+    Assessment {
+        scope: scope.map(|scope| scope.id.clone()),
+        coverage,
+        totals,
+        units,
+    }
+}
+
+fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> UnitResult {
+    let empty = |state, note: Option<SafeText>| UnitResult {
+        category: unit.category,
+        scope: unit.scope.clone(),
+        state,
+        freshness: None,
+        provenance: None,
+        reasons: Vec::new(),
+        runs: Vec::new(),
+        note,
+    };
+    if !policy.considers(unit.category) {
+        return empty(UnitState::NotEvaluated, None);
+    }
+    if unit.excluded.is_some() {
+        return empty(UnitState::Excluded, unit.excluded.clone());
+    }
+    let matching: Vec<_> = input
+        .head
+        .iter()
+        .flat_map(|evidence| evidence.coverage().iter().map(move |row| (evidence, row)))
+        .filter(|(_, row)| row.category == unit.category && row.scope == unit.scope)
+        .collect();
+    let (current, other): (Vec<_>, Vec<_>) = matching
+        .into_iter()
+        .partition(|(evidence, _)| !is_for_another_revision(evidence, input.expected));
+    let runs = current
+        .iter()
+        .map(|(evidence, _)| evidence.run().id.clone())
+        .collect();
+    let best = current
+        .into_iter()
+        .map(|(evidence, row)| Candidate {
+            evidence,
+            state: state_of(evidence, row),
+        })
+        .min_by_key(|found| (found.state, Reverse(found.evidence.run().ordered_at())));
+    let Some(Candidate { evidence, state }) = best else {
+        return UnitResult {
+            reasons: other
+                .first()
+                .map(|_| Reason::WrongRevision)
+                .into_iter()
+                .collect(),
+            ..empty(UnitState::Missing, None)
+        };
+    };
+    let run = evidence.run();
+    let freshness = match run.age_at(input.now) {
+        None => Freshness::Unknown,
+        Some(age) if age > policy.max_age() => Freshness::Stale,
+        Some(_) => Freshness::Current,
+    };
+    let provenance = trust::provenance(run, input.trusted_keys);
+    let reasons = [
+        (run.revision.is_none(), Reason::RevisionUnknown),
+        (state == UnitState::Failed, Reason::RunFailed),
+        (
+            state != UnitState::Failed && run.status != RunStatus::Complete,
+            Reason::CoverageIncomplete,
+        ),
+        (freshness == Freshness::Stale, Reason::Stale),
+        (freshness == Freshness::Unknown, Reason::ObservedTimeUnknown),
+        (
+            policy.enforced && provenance != Provenance::Verified,
+            Reason::EvidenceNotVerified,
+        ),
+    ];
+    UnitResult {
+        freshness: Some(freshness),
+        provenance: Some(provenance),
+        reasons: reasons
+            .into_iter()
+            .filter_map(|(applies, reason)| applies.then_some(reason))
+            .collect(),
+        runs,
+        ..empty(state, None)
+    }
+}
+
+fn is_for_another_revision(evidence: &Evidence, expected: &ExpectedRevision) -> bool {
+    let revision = evidence.run().revision.as_ref();
+    revision.is_some_and(|revision| revision.id() != expected.revision.id())
+}
+
+fn state_of(evidence: &Evidence, row: &Coverage) -> UnitState {
+    let run = evidence.run();
+    match (run.status, row.completeness) {
+        (RunStatus::Failed, _) | (_, Completeness::Failed) => UnitState::Failed,
+        _ if run.revision.is_none() => UnitState::Indeterminate,
+        (RunStatus::Complete, Completeness::Complete) => UnitState::Completed,
+        (_, Completeness::Unknown) => UnitState::Indeterminate,
+        _ => UnitState::Partial,
+    }
 }
 
 #[cfg(test)]

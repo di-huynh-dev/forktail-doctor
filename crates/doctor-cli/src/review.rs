@@ -3,7 +3,9 @@ use std::{collections::BTreeSet, env, fmt::Write};
 use doctor_core::{
     model::{Category, Disposition, Revision, RevisionSource, RunId, SnapshotId},
     policy::Policy,
-    release::{describe_coverage, describe_missing, describe_policy},
+    release::{
+        describe_coverage, describe_missing, describe_open_units, describe_policy, describe_scope,
+    },
     review::{Change, ExpectedRevision, GateReason, Verdict},
     schema::SCHEMA_VERSION,
     store::NewDecision,
@@ -256,9 +258,10 @@ pub fn gate(args: &Args) -> Result<Outcome, Failure> {
             _ => "stated by the caller",
         };
         let mut text = format!(
-            "Decision: {}\nPolicy: {}\nCovers: {}\nDoes not cover: {}\nRevision: {} ({source})\nEvaluated: {}\nBaseline: {}\nEvaluation: {}\n",
+            "Decision: {}\nPolicy: {}\n{}\nCovers: {}\nDoes not cover: {}\nRevision: {} ({source})\nEvaluated: {}\nBaseline: {}\nEvaluation: {}\n",
             label(&report.verdict),
             describe_policy(&report),
+            describe_scope(&report),
             describe_coverage(&report),
             describe_missing(&report),
             report.expected_revision,
@@ -272,6 +275,14 @@ pub fn gate(args: &Args) -> Result<Outcome, Failure> {
         if !args.has("--enforce") {
             text.push_str(
                 "Use: local review. Add --enforce to require verified evidence in a CI job\n",
+            );
+        }
+        let open = describe_open_units(&report);
+        if !open.is_empty() {
+            let _ = writeln!(
+                text,
+                "\nParts without a complete and current check\n  {}",
+                open.join("\n  ")
             );
         }
         describe_reasons(&mut text, "Violations", &report.violations);

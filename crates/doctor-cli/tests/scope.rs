@@ -34,6 +34,113 @@ impl Desk {
     fn text(&self, words: &[&str]) -> String {
         text(&self.run(words).stdout)
     }
+
+    fn declare(&self, units: &[&str], excluded: &[&str]) {
+        let mut words = vec!["scope", "set"];
+        for unit in units {
+            words.extend(["--unit", unit]);
+        }
+        for unit in excluded {
+            words.extend(["--exclude", unit]);
+        }
+        if !excluded.is_empty() {
+            words.extend(["--reason", "Not used"]);
+        }
+        let output = self.run(&words);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+
+    fn import(&self, report: &Report<'_>) {
+        let path = self.0.path().join("report.sarif");
+        let results: Vec<_> = report
+            .critical
+            .iter()
+            .map(|rule| json!({"ruleId": rule, "properties": {"security-severity": "9.8"}}))
+            .collect();
+        let ended = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(report.hours_old);
+        let sarif = json!({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": report.tool}},
+            "results": results, "invocations": [{"executionSuccessful": report.success,
+                "endTimeUtc": ended.to_string()}]}]});
+        fs::write(&path, sarif.to_string()).unwrap();
+        let revision = report.revision.repeat(40);
+        let output = self.run(&[
+            "import",
+            "--format",
+            "sarif",
+            "--input",
+            path.to_str().unwrap(),
+            "--scope",
+            report.scope,
+            "--revision",
+            &revision,
+            "--ruleset",
+            "r1",
+        ]);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+    }
+
+    fn gate_words(&self) -> [String; 5] {
+        let snapshot = self.json(&["snapshot"]);
+        let id = snapshot["snapshot"]["id"].as_str().unwrap();
+        ["gate", "--snapshot", id, "--revision", &"a".repeat(40)].map(String::from)
+    }
+
+    fn gate(&self, extra: &[&str]) -> (Option<i32>, Value) {
+        let words = self.gate_words();
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        let output = self.run(&[&words[..], extra, &["--format", "json"]].concat());
+        (
+            output.status.code(),
+            serde_json::from_slice(&output.stdout).unwrap(),
+        )
+    }
+
+    fn gate_text(&self) -> String {
+        let words = self.gate_words();
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        self.text(&words)
+    }
+}
+
+struct Report<'a> {
+    tool: &'a str,
+    scope: &'a str,
+    revision: &'a str,
+    success: bool,
+    hours_old: i64,
+    critical: &'a [&'a str],
+}
+
+const WEB: Report<'static> = Report {
+    tool: "Semgrep",
+    scope: "web",
+    revision: "a",
+    success: true,
+    hours_old: 0,
+    critical: &[],
+};
+
+const API: Report<'static> = Report {
+    scope: "api",
+    ..WEB
+};
+
+const SOURCE: [&str; 3] = [
+    "source-security=web",
+    "source-security=api",
+    "source-security=worker",
+];
+
+fn codes(report: &Value) -> Vec<&str> {
+    let reasons = ["violations", "gaps"].map(|list| report[list].as_array().unwrap());
+    let codes = reasons.into_iter().flatten().map(|reason| &reason["code"]);
+    codes.map(|code| code.as_str().unwrap()).collect()
+}
+
+fn unit<'a>(report: &'a Value, scope: &str) -> &'a Value {
+    let units = report["assessment"]["units"].as_array().unwrap();
+    let found = units.iter().find(|unit| unit["scope"]["text"] == scope);
+    found.unwrap_or_else(|| panic!("{scope}: {report:#}"))
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -104,4 +211,210 @@ fn a_project_can_declare_what_must_be_checked() {
         assert_eq!(desk.run(bad).status.code(), Some(2), "{bad:?}");
     }
     assert_eq!(desk.json(&["scope", "show"])["scope"], set["scope"]);
+}
+
+#[test]
+fn a_missing_scope_is_named_and_counted() {
+    let desk = Desk::new();
+    desk.declare(&SOURCE, &[]);
+    desk.import(&WEB);
+    desk.import(&API);
+    let two_of_three = json!({"expected": 3, "completed": 2, "excluded": 0});
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(
+        (code, codes(&report)),
+        (Some(4), vec!["EXPECTED_UNIT_MISSING"])
+    );
+    let assessment = &report["assessment"];
+    assert_eq!(assessment["coverage"], "incomplete");
+    assert_eq!(assessment["totals"]["source_security"], two_of_three);
+    assert_eq!(unit(&report, "web")["state"], "completed");
+    assert_eq!(unit(&report, "worker")["state"], "missing");
+    let detail = report["gaps"][0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("worker") && detail.contains("api, web"),
+        "{detail}"
+    );
+    let shown = desk.gate_text();
+    assert!(shown.contains("Coverage: Incomplete"), "{shown}");
+    assert!(shown.contains("source security 2 of 3 checked"), "{shown}");
+    assert!(shown.contains("worker, missing"), "{shown}");
+
+    desk.import(&Report {
+        critical: &["bad"],
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(code, Some(3));
+    assert_eq!(codes(&report), ["NEW_CRITICAL", "EXPECTED_UNIT_MISSING"]);
+    assert_eq!(
+        report["assessment"]["totals"]["source_security"],
+        two_of_three
+    );
+}
+
+#[test]
+fn without_a_declared_scope_coverage_is_unknown_and_the_decision_is_unchanged() {
+    let desk = Desk::new();
+    desk.import(&WEB);
+    let (code, report) = desk.gate(&[]);
+    assert_eq!((code, codes(&report)), (Some(0), vec![]));
+    assert_eq!(report["assessment"]["coverage"], "unknown");
+    assert_eq!(report["assessment"]["scope"], Value::Null);
+    let shown = desk.gate_text();
+    assert!(shown.starts_with("Decision: pass\n"), "{shown}");
+    assert!(shown.contains("Coverage: Unknown"), "{shown}");
+    let evaluation = report["evaluation"].as_str().unwrap();
+    let words = ["passport", "--release", "v1", "--environment", "production"];
+    let passport = desk.text(&[&words[..], &["--evaluation", evaluation]].concat());
+    for shown in [
+        shown,
+        passport,
+        desk.text(&["status"]),
+        desk.text(&["report"]),
+    ] {
+        assert!(shown.contains("overage: Unknown"), "{shown}");
+        assert!(!shown.to_lowercase().contains("clean"), "{shown}");
+    }
+}
+
+#[test]
+fn every_expected_unit_reaches_one_clear_state() {
+    let only_web = &SOURCE[..1];
+    let failed = Report {
+        success: false,
+        ..WEB
+    };
+    let old = Report {
+        hours_old: 48,
+        ..WEB
+    };
+    let other = Report {
+        revision: "b",
+        ..WEB
+    };
+    let cases = [
+        (WEB, Some(0), "completed", "current", vec![]),
+        (
+            failed,
+            Some(4),
+            "failed",
+            "current",
+            vec!["RUN_FAILED", "EXPECTED_UNIT_INCOMPLETE"],
+        ),
+        (old, Some(4), "completed", "stale", vec!["STALE"]),
+        (
+            other,
+            Some(4),
+            "missing",
+            "none",
+            vec!["WRONG_REVISION", "EXPECTED_UNIT_MISSING"],
+        ),
+    ];
+    for (report, expected_code, state, freshness, expected_codes) in cases {
+        let desk = Desk::new();
+        desk.declare(only_web, &[]);
+        desk.import(&report);
+        let (code, report) = desk.gate(&[]);
+        assert_eq!((code, codes(&report)), (expected_code, expected_codes));
+        let web = unit(&report, "web");
+        assert_eq!(web["state"], state);
+        assert_eq!(web["freshness"].as_str().unwrap_or("none"), freshness);
+    }
+}
+
+#[test]
+fn the_best_report_describes_a_unit_and_a_failed_tool_stays_a_gap() {
+    let desk = Desk::new();
+    desk.declare(&SOURCE[..1], &[]);
+    desk.import(&WEB);
+    desk.import(&Report {
+        tool: "CodeQL",
+        success: false,
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!((code, codes(&report)), (Some(4), vec!["RUN_FAILED"]));
+    assert_eq!(unit(&report, "web")["state"], "completed");
+    assert_eq!(unit(&report, "web")["runs"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_exclusion_is_shown_and_never_replaces_a_required_check() {
+    let desk = Desk::new();
+    desk.declare(&["source-security=web"], &["container=image"]);
+    desk.import(&WEB);
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(report["assessment"]["coverage"], "complete");
+    assert_eq!(unit(&report, "image")["state"], "excluded");
+    assert_eq!(unit(&report, "image")["note"]["text"], "Not used");
+    let shown = desk.gate_text();
+    assert!(shown.contains("image, excluded: Not used"), "{shown}");
+
+    let desk = Desk::new();
+    desk.declare(&[], &["source-security=web"]);
+    desk.import(&Report {
+        tool: "OSV-Scanner",
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(
+        (code, codes(&report)),
+        (Some(4), vec!["REQUIRED_CATEGORY_MISSING"])
+    );
+    assert_eq!(report["assessment"]["coverage"], "unknown");
+}
+
+#[test]
+fn a_quality_report_never_completes_a_security_unit() {
+    let desk = Desk::new();
+    desk.declare(&["source-security=web", "code-quality=web"], &[]);
+    desk.import(&Report {
+        tool: "ESLint",
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(code, Some(4));
+    assert!(codes(&report).contains(&"EXPECTED_UNIT_MISSING"));
+    let units = report["assessment"]["units"].as_array().unwrap().iter();
+    let states: Vec<_> = units.map(|unit| unit["state"].as_str().unwrap()).collect();
+    assert_eq!(states, ["missing", "not_evaluated"]);
+    let (code, report) = desk.gate(&["--policy", "quality"]);
+    assert_eq!((code, codes(&report)), (Some(0), vec![]));
+}
+
+#[test]
+fn a_smaller_declaration_does_not_rewrite_an_earlier_decision() {
+    let desk = Desk::new();
+    desk.declare(&SOURCE, &[]);
+    desk.import(&WEB);
+    desk.import(&API);
+    let (_, strict) = desk.gate(&[]);
+    desk.declare(&SOURCE[..2], &[]);
+    let (code, _) = desk.gate(&[]);
+    assert_eq!(code, Some(0));
+    let words = ["passport", "--release", "v1", "--environment", "production"];
+    let id = strict["evaluation"].as_str().unwrap();
+    let passport = desk.json(&[&words[..], &["--evaluation", id]].concat());
+    let decision = &passport["projects"][0]["decision"];
+    assert_eq!(decision["verdict"], "inconclusive");
+    assert_eq!(decision["assessment"], strict["assessment"]);
+}
+
+#[test]
+fn a_failed_later_run_leaves_the_completed_one_with_its_age() {
+    let desk = Desk::new();
+    desk.import(&Report {
+        hours_old: 2,
+        ..WEB
+    });
+    let before = desk.json(&["history"])["runs"][0].clone();
+    desk.import(&Report {
+        success: false,
+        ..WEB
+    });
+    let runs = desk.json(&["history"])["runs"].as_array().unwrap().clone();
+    assert_eq!(runs.len(), 2);
+    assert!(runs.contains(&before));
 }

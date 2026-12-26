@@ -10,6 +10,7 @@ use doctor_core::{
         Severity,
     },
     providers::PROVIDERS,
+    release::SCOPE_UNKNOWN,
     schema::SCHEMA_VERSION,
     store::{DeletionPreview, FindingFilter, FindingRow},
     trust::{Attestation, SignedStatement, attested_options},
@@ -170,12 +171,13 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         outcome.notes = notes;
         return Ok(outcome);
     }
+    let is_declared = desk.store.scope(&desk.project.id)?.is_some();
     let mut text = String::new();
     if saved.duplicate {
         text.push_str("This report was imported before. The first import was kept.\n\n");
     }
     for run in &runs {
-        describe_run(&mut text, run, desk.now);
+        describe_run(&mut text, run, desk.now, is_declared);
         text.push('\n');
     }
     let mut outcome = Outcome::text(text);
@@ -235,7 +237,7 @@ fn describe_counts(counts: &Counts) -> String {
     )
 }
 
-fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp) {
+fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp, is_declared: bool) {
     let run = evidence.run();
     let version = run
         .producer
@@ -301,6 +303,9 @@ fn describe_run(text: &mut String, evidence: &Evidence, now: Timestamp) {
             text,
             "Dependency use: runtime {runtime}, development only {development}, unknown {unknown}"
         );
+    }
+    if !is_declared {
+        let _ = writeln!(text, "Project {}", SCOPE_UNKNOWN.replacen('C', "c", 1));
     }
     let _ = writeln!(text, "Policy: not evaluated");
 }
@@ -382,8 +387,9 @@ pub fn report(args: &Args) -> Result<Outcome, Failure> {
         value["components"] = json!(evidence.components().len());
         return Outcome::json(&value);
     }
+    let is_declared = desk.store.scope(&desk.project.id)?.is_some();
     let mut text = String::new();
-    describe_run(&mut text, &evidence, desk.now);
+    describe_run(&mut text, &evidence, desk.now, is_declared);
     if !related.is_empty() {
         let related: Vec<_> = related.iter().map(RunId::as_str).collect();
         let _ = writeln!(

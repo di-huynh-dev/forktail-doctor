@@ -5,6 +5,7 @@ use rusqlite::params;
 
 use crate::{
     Error, Result,
+    assessment::ExpectedScope,
     identity::digest_text,
     model::{
         DeploymentEvidence, DeploymentTarget, EvaluationId, FixStep, Project, ProjectId, Revision,
@@ -18,7 +19,11 @@ use crate::{
     },
     review::ExpectedRevision,
     schema::SCHEMA_VERSION,
-    store::{Store, review::records, storage_error, to_json},
+    store::{
+        Store,
+        review::{GateRequest, records},
+        storage_error, to_json,
+    },
     text::SafeText,
 };
 
@@ -29,6 +34,7 @@ pub struct ReleaseItem {
     pub baseline: Option<SnapshotId>,
     pub policy: Option<Policy>,
     pub evaluation: Option<EvaluationId>,
+    pub scope: Option<ExpectedScope>,
 }
 
 impl Store {
@@ -145,7 +151,13 @@ impl Store {
             .into_iter()
             .find(|project| project.id == project_id)
             .ok_or(Error::NotFound("no such project"))?;
+        let used = report.assessment.and_then(|assessment| assessment.scope);
+        let history = self.scope_history(&project_id)?;
+        let scope = history
+            .into_iter()
+            .find(|scope| Some(&scope.id) == used.as_ref());
         Ok(ReleaseItem {
+            scope,
             project,
             expected: ExpectedRevision {
                 revision: Revision::new(&report.expected_revision, RevisionConfidence::UserStated)?,
@@ -221,14 +233,16 @@ impl Store {
         show_links: bool,
     ) -> Result<PassportProject> {
         let project = &item.project.id;
-        let mut decision = self.gate(
+        let current = self.scope_at(project, now)?;
+        let mut decision = self.gate_in_scope(&GateRequest {
             project,
-            &item.snapshot,
-            item.baseline.as_ref(),
-            &item.expected,
+            head: &item.snapshot,
+            base: item.baseline.as_ref(),
+            expected: &item.expected,
             now,
-            item.policy.as_ref(),
-        )?;
+            policy: item.policy.as_ref(),
+            scope: item.scope.as_ref().or(current.as_ref()),
+        })?;
         let decisions = self.decisions_at(project, now)?;
         let mut coverage_gaps = Vec::new();
         let mut exceptions = Vec::new();

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     Error, Result,
+    assessment::ExpectedScope,
     evidence::Evidence,
     identity::digest_text,
     model::{
@@ -25,6 +26,16 @@ pub struct NewDecision<'a> {
     pub actor: &'a str,
     pub created_at: Timestamp,
     pub expires_at: Option<Timestamp>,
+}
+
+pub(super) struct GateRequest<'a> {
+    pub project: &'a ProjectId,
+    pub head: &'a SnapshotId,
+    pub base: Option<&'a SnapshotId>,
+    pub expected: &'a ExpectedRevision,
+    pub now: Timestamp,
+    pub policy: Option<&'a Policy>,
+    pub scope: Option<&'a ExpectedScope>,
 }
 
 impl Store {
@@ -276,6 +287,28 @@ impl Store {
         now: Timestamp,
         policy: Option<&Policy>,
     ) -> Result<GateReport> {
+        let scope = self.scope_at(project, now)?;
+        self.gate_in_scope(&GateRequest {
+            project,
+            head,
+            base,
+            expected,
+            now,
+            policy,
+            scope: scope.as_ref(),
+        })
+    }
+
+    pub(super) fn gate_in_scope(&self, request: &GateRequest<'_>) -> Result<GateReport> {
+        let GateRequest {
+            project,
+            head,
+            base,
+            expected,
+            now,
+            policy,
+            scope,
+        } = *request;
         let (base_evidence, seen) = match base {
             Some(base) => (
                 self.evidence_of(project, base)?,
@@ -302,6 +335,7 @@ impl Store {
             expected,
             now,
             policy,
+            scope,
         }))
     }
 

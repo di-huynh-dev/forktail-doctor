@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
+    assessment::{Assessment, ExpectedScope, UnitResult, UnitState, assess},
     evidence::Evidence,
     model::{
         Category, Completeness, Decision, Disposition, Finding, FindingId, KeyStrength, Provenance,
@@ -71,6 +72,8 @@ pub enum Reason {
     ReportsDisagree,
     RulesetChanged,
     RulesetUnknown,
+    ExpectedUnitMissing,
+    ExpectedUnitIncomplete,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -293,6 +296,8 @@ pub struct GateReport {
     pub gaps: Vec<GateReason>,
     #[serde(default)]
     pub notes: Vec<GateReason>,
+    #[serde(default)]
+    pub assessment: Option<Assessment>,
 }
 
 fn user_stated() -> RevisionSource {
@@ -317,6 +322,7 @@ pub struct GateInput<'a> {
     pub expected: &'a ExpectedRevision,
     pub now: Timestamp,
     pub policy: Option<&'a Policy>,
+    pub scope: Option<&'a ExpectedScope>,
 }
 
 fn category(evidence: &Evidence) -> Category {
@@ -331,6 +337,7 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
     let mut gaps = Vec::new();
     let mut checks = Vec::new();
     let mut notes = Vec::new();
+    let mut assessment = None;
     match input.policy {
         Some(policy) if policy.is_supported() => {
             evaluate(
@@ -341,6 +348,14 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
                 &mut gaps,
                 &mut notes,
             );
+            let found = assess(input.scope, input, policy);
+            gaps.extend(
+                found
+                    .units
+                    .iter()
+                    .filter_map(|unit| unit_gap(unit, input.head)),
+            );
+            assessment = Some(found);
         }
         policy => gaps.push(run_reason(
             Reason::PolicyUnavailable,
@@ -381,7 +396,31 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
         violations,
         gaps,
         notes,
+        assessment,
     }
+}
+
+fn unit_gap(unit: &UnitResult, head: &[Evidence]) -> Option<GateReason> {
+    let code = match unit.state {
+        UnitState::Completed | UnitState::Excluded | UnitState::NotEvaluated => return None,
+        UnitState::Missing => Reason::ExpectedUnitMissing,
+        _ => Reason::ExpectedUnitIncomplete,
+    };
+    let mut detail = format!("{} in scope {}", unit.category.name(), unit.scope);
+    let known: BTreeSet<_> = head
+        .iter()
+        .flat_map(Evidence::coverage)
+        .filter(|row| row.category == unit.category && row.scope != unit.scope)
+        .map(|row| row.scope.as_str())
+        .collect();
+    if unit.state == UnitState::Missing && !known.is_empty() {
+        let known: Vec<_> = known.into_iter().collect();
+        detail = format!(
+            "{detail}. Reports of this category use the scopes {}",
+            known.join(", ")
+        );
+    }
+    Some(run_reason(code, unit.runs.first(), Some(detail)))
 }
 
 fn evaluate(
@@ -799,6 +838,7 @@ mod tests {
                 },
                 now: NOW.parse().unwrap(),
                 policy: Some(&self.policy),
+                scope: None,
             })
         }
 

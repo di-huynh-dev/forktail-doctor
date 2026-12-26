@@ -1211,6 +1211,7 @@ mod tests {
             baseline: None,
             policy: crate::policy::Policy::named("security"),
             evaluation: None,
+            scope: None,
         };
         store
             .create_passport("v1", "production", &[item], now, false)
