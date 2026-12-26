@@ -8,9 +8,10 @@ use serde_json::Value;
 
 use crate::{
     Error, Result,
-    identity::digest,
+    identity::{digest, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
-    model::DependencyUse,
+    inventory::{Inventory, InventoryItem, InventorySummary},
+    model::{DependencyUse, Relationship},
 };
 
 pub(crate) const LOOKUP_COST: usize = 16;
@@ -23,6 +24,7 @@ const BAD_MANIFEST: Error =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YarnLock {
+    inventory: Inventory,
     digest: String,
     packages: Vec<Package>,
     by_name: BTreeMap<String, Vec<usize>>,
@@ -36,7 +38,7 @@ pub(crate) struct Package {
     pub brought_in_by: Option<Arc<str>>,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Entry {
     patterns: Vec<String>,
     version: Option<String>,
@@ -47,6 +49,8 @@ struct Entry {
 struct Reached {
     roots: HashMap<usize, Arc<str>>,
     has_gap: bool,
+    direct: BTreeSet<usize>,
+    inferred: bool,
 }
 
 struct Graph<'a> {
@@ -58,7 +62,9 @@ struct Graph<'a> {
 impl YarnLock {
     pub fn parse(lock: &ReportBytes, manifest: &ReportBytes, limits: &Limits) -> Result<Self> {
         let text = std::str::from_utf8(lock.as_slice()).map_err(|_| Error::NotUtf8)?;
-        let entries = parse_entries(text)?;
+        let mut entries = parse_entries(text)?;
+        entries.sort();
+        entries.dedup();
         let manifest_json = parse_json(manifest.as_slice(), limits)?;
         if !manifest_json.is_object() {
             return Err(BAD_MANIFEST);
@@ -79,6 +85,9 @@ impl YarnLock {
                 .collect(),
             by_name: &by_name,
         };
+        if graph.by_pattern.len() != entries.iter().map(|e| e.patterns.len()).sum::<usize>() {
+            return Err(DAMAGED);
+        }
         let mut runtime = graph.reach(
             [
                 dependencies(&manifest_json, "dependencies")?,
@@ -87,6 +96,7 @@ impl YarnLock {
             .concat(),
         );
         let peers = graph.reach(dependencies(&manifest_json, "peerDependencies")?);
+        runtime.direct.extend(peers.direct);
         for (index, root) in peers.roots {
             runtime.roots.entry(index).or_insert(root);
         }
@@ -95,7 +105,7 @@ impl YarnLock {
             runtime.roots.contains_key(&index) || development.roots.contains_key(&index)
         });
         let is_whole = explains_all && !runtime.has_gap && manifest_json["workspaces"].is_null();
-        let packages = entries
+        let packages: Vec<_> = entries
             .iter()
             .enumerate()
             .map(|(index, entry)| {
@@ -112,13 +122,82 @@ impl YarnLock {
                 }
             })
             .collect();
+        let workspace = !manifest_json["workspaces"].is_null();
+        let missing_edges = [&runtime, &development]
+            .iter()
+            .any(|r| r.has_gap || r.inferred)
+            || peers.has_gap
+            || peers.inferred;
+        let mut components: Vec<_> = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let direct = runtime.direct.contains(&index) || development.direct.contains(&index);
+                let package = &packages[index];
+                let relationship = if direct {
+                    Relationship::Direct
+                } else if package.brought_in_by.is_some() && !workspace {
+                    Relationship::Transitive
+                } else {
+                    Relationship::Unknown
+                };
+                let name = entry.name();
+                let version = Version::parse(&package.version).ok().map(|v| v.to_string());
+                let unsupported = entry.is_special() || name.is_none() || version.is_none();
+                InventoryItem {
+                    name,
+                    version,
+                    dependency_use: package.dependency_use,
+                    relationship,
+                    unsupported,
+                }
+            })
+            .collect();
+        components.sort();
+        components.dedup_by(|a, b| {
+            if a.unsupported || b.unsupported || a.name != b.name || a.version != b.version {
+                return false;
+            }
+            b.relationship = b.relationship.min(a.relationship);
+            b.dependency_use = match (a.dependency_use, b.dependency_use) {
+                (DependencyUse::Runtime, _) | (_, DependencyUse::Runtime) => DependencyUse::Runtime,
+                (DependencyUse::Development, DependencyUse::Development) => {
+                    DependencyUse::Development
+                }
+                _ => DependencyUse::Unknown,
+            };
+            true
+        });
+        let summary = InventorySummary {
+            lockfile_sha256: sha256_hex(lock.as_slice()),
+            manifest_sha256: sha256_hex(manifest.as_slice()),
+            components: components.len(),
+            unresolved: components
+                .iter()
+                .filter(|c| {
+                    c.unsupported
+                        || c.dependency_use == DependencyUse::Unknown
+                        || c.relationship == Relationship::Unknown
+                })
+                .count(),
+            workspace,
+            missing_edges,
+        };
         let unchecked = entries.iter().filter(|entry| entry.is_special()).count();
         Ok(Self {
+            inventory: Inventory {
+                summary,
+                components,
+            },
             digest: digest([lock.as_slice(), manifest.as_slice()]),
             packages,
             by_name,
             unchecked: unchecked as u64,
         })
+    }
+
+    pub fn inventory(&self) -> &Inventory {
+        &self.inventory
     }
 
     pub(crate) fn digest(&self) -> &str {
@@ -147,6 +226,28 @@ impl YarnLock {
 }
 
 impl Entry {
+    fn name(&self) -> Option<String> {
+        let (first, _) = split_pattern(self.patterns.first()?)?;
+        let valid = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+        };
+        let valid_name = match first.strip_prefix('@') {
+            Some(scoped) => scoped
+                .split_once('/')
+                .is_some_and(|(scope, name)| valid(scope) && valid(name)),
+            None => valid(first),
+        };
+        (valid_name
+            && first.len() <= 214
+            && self
+                .patterns
+                .iter()
+                .all(|p| split_pattern(p).is_some_and(|(n, _)| n == first)))
+        .then(|| first.to_owned())
+    }
+
     fn is_special(&self) -> bool {
         self.patterns
             .iter()
@@ -156,12 +257,15 @@ impl Entry {
 }
 
 impl Graph<'_> {
-    fn find(&self, name: &str, range: &str) -> Option<usize> {
+    fn find(&self, name: &str, range: &str, reached: &mut Reached) -> Option<usize> {
         let exact = self.by_pattern.get(format!("{name}@{range}").as_str());
         exact
             .copied()
             .or_else(|| match self.by_name.get(name)?[..] {
-                [only] => Some(only),
+                [only] => {
+                    reached.inferred = true;
+                    Some(only)
+                }
                 _ => None,
             })
     }
@@ -170,8 +274,11 @@ impl Graph<'_> {
         let mut reached = Reached::default();
         let mut queue = VecDeque::<(usize, Arc<str>)>::new();
         for (name, range) in direct {
-            match self.find(&name, &range) {
-                Some(index) => queue.push_back((index, Arc::from(name))),
+            match self.find(&name, &range, &mut reached) {
+                Some(index) => {
+                    reached.direct.insert(index);
+                    queue.push_back((index, Arc::from(name)));
+                }
                 None => reached.has_gap = true,
             }
         }
@@ -180,7 +287,7 @@ impl Graph<'_> {
                 continue;
             }
             for (name, range) in &self.entries[index].needs {
-                match self.find(name, range) {
+                match self.find(name, range, &mut reached) {
                     Some(next) => queue.push_back((next, root.clone())),
                     None => reached.has_gap = true,
                 }

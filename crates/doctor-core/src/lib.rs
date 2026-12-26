@@ -11,6 +11,7 @@ pub mod identity;
 pub mod impact;
 pub mod import;
 pub mod input;
+pub mod inventory;
 pub mod location;
 pub mod model;
 pub mod package;
