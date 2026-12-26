@@ -13,6 +13,7 @@ mod scope;
 mod snapshot;
 mod tools;
 mod trust;
+#[cfg(feature = "web")]
 mod web;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -133,6 +134,7 @@ const COMMANDS: &[Entry] = &[
         options: &["--project", "--rules", "--timeout", "--format"],
         switches: &["--online", "--offline", "--all"],
     },
+    #[cfg(feature = "web")]
     Entry {
         name: "web",
         run: web::web,

@@ -1,3 +1,4 @@
+#![cfg(feature = "web")]
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},

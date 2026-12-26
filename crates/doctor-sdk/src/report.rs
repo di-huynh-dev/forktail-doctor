@@ -365,6 +365,7 @@ fn describe(
                 None => location.path.as_str().to_string(),
             }),
         reference: finding.reference.as_ref().map(|url| url.as_str().into()),
+        is_open,
         status: status(finding, is_open, decision),
         reason: decision.map(|decision| decision.rationale.to_string()),
         expires_at: decision.and_then(|decision| decision.expires_at),

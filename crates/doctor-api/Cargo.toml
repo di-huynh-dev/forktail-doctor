@@ -1,0 +1,18 @@
+[package]
+name = "doctor-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio"] }
+forktail-doctor-sdk = { path = "../doctor-sdk" }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }

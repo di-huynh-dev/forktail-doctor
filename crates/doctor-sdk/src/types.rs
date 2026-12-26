@@ -152,6 +152,7 @@ pub struct FindingRow {
     pub brought_in_by: Option<String>,
     pub place: Option<String>,
     pub reference: Option<String>,
+    pub is_open: bool,
     pub status: FindingStatus,
     pub reason: Option<String>,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
