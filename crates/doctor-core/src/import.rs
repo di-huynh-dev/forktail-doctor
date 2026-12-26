@@ -57,6 +57,7 @@ pub struct ImportOptions {
     pub confirm_complete: bool,
     pub attestation: Option<Attestation>,
     pub lockfile: Option<YarnLock>,
+    pub data: Option<crate::model::AdvisoryData>,
 }
 
 pub struct ImportContext<'a> {
@@ -98,6 +99,18 @@ pub fn import_report(
     context: &ImportContext<'_>,
     limits: &Limits,
 ) -> Result<ImportBatch> {
+    if context.options.data.is_some() {
+        if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
+            return Err(Error::InvalidRecord(
+                "--data-info is only supported for yarn-audit and bun-audit",
+            ));
+        }
+        if context.options.attestation.is_some() {
+            return Err(Error::Conflict(
+                "a signed report cannot be enriched with unsigned data metadata",
+            ));
+        }
+    }
     if context.options.lockfile.is_some() {
         if !matches!(format, ReportFormat::BunAudit | ReportFormat::YarnAudit) {
             return Err(Error::InvalidRecord(
@@ -185,6 +198,17 @@ fn import_key(
         .lockfile
         .as_ref()
         .map(|lock| format!("lockfile {}", lock.digest()));
+    let metadata = options.data.as_ref().map(|d| {
+        format!(
+            "data {:?}",
+            (
+                d.source.as_str(),
+                d.revision.as_ref().map(SafeText::as_str),
+                d.published_at,
+                d.acquired_at
+            )
+        )
+    });
     let exact = scopes
         .iter()
         .any(SafeText::may_have_changed)
@@ -200,7 +224,8 @@ fn import_key(
             .into_iter()
             .chain(statement)
             .chain(lockfile.as_deref())
-            .chain(exact),
+            .chain(exact)
+            .chain(metadata.as_deref()),
     )
 }
 
@@ -260,7 +285,11 @@ fn build(
             attestation: options.attestation.clone(),
             origin: Origin::Imported,
             input_sha256: Some(input_sha256.to_string()),
-            data: None,
+            data: options.data.clone(),
+            inventory: options
+                .lockfile
+                .as_ref()
+                .map(|lock| lock.inventory().summary.clone()),
             scope_is_exact: true,
             titles_are_checked: true,
         },

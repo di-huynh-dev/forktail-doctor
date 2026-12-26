@@ -75,6 +75,8 @@ pub enum Reason {
     ExpectedUnitMissing,
     ExpectedUnitIncomplete,
     RequiredCategoryNotDeclared,
+    AdvisoryDataStale,
+    AdvisoryDataUnknown,
 }
 
 pub fn next_action(code: Reason) -> &'static str {
@@ -124,6 +126,12 @@ pub fn next_action(code: Reason) -> &'static str {
         }
         Reason::ExpectedUnitIncomplete => {
             "Run the tool again for this scope until it finishes without gaps, then import the report"
+        }
+        Reason::AdvisoryDataStale => {
+            "Obtain a new report based on current advisory data. Importing the old report again does not renew it"
+        }
+        Reason::AdvisoryDataUnknown => {
+            "Check the advisory revision, publication and acquisition times against the report observation time"
         }
         Reason::RequiredCategoryNotDeclared => {
             "Add a part of this category with scope set --unit, together with the parts declared now, or use a policy that does not require it"
@@ -537,6 +545,10 @@ fn evaluate(
                 Some(run.producer.name.to_string()),
             ));
         }
+        let data_gap = advisory_gap(run, input.now, policy);
+        if let Some(code) = data_gap {
+            gaps.push(run_reason(code, Some(&run.id), Some(run.scope.to_string())));
+        }
         let is_trusted = !policy.enforced || provenance == Provenance::Verified;
         for row in evidence.coverage() {
             checks.push(Check {
@@ -546,6 +558,7 @@ fn evaluate(
                 run_id: run.id.clone(),
                 provenance,
                 usable: is_trusted
+                    && data_gap.is_none()
                     && problems.is_empty()
                     && row.completeness == Completeness::Complete,
             });
@@ -657,6 +670,23 @@ fn evaluate(
             Some(code) => gaps.push(finding_reason(code, &changed)),
             None => {}
         }
+    }
+}
+
+pub(crate) fn advisory_gap(
+    run: &crate::model::Run,
+    now: Timestamp,
+    policy: &Policy,
+) -> Option<Reason> {
+    use crate::assessment::Freshness;
+    match run
+        .data
+        .as_ref()?
+        .freshness(now, run.observed_at, policy.max_age())
+    {
+        Freshness::Current => None,
+        Freshness::Unknown => Some(Reason::AdvisoryDataUnknown),
+        Freshness::Stale => Some(Reason::AdvisoryDataStale),
     }
 }
 

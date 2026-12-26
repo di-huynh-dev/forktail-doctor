@@ -252,6 +252,7 @@ mod tests {
                 origin: Origin::Imported,
                 input_sha256: None,
                 data: None,
+                inventory: None,
                 scope_is_exact: true,
                 titles_are_checked: true,
             },

@@ -213,6 +213,8 @@ pub struct Run {
     pub input_sha256: Option<String>,
     #[serde(default)]
     pub data: Option<AdvisoryData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory: Option<crate::inventory::InventorySummary>,
     #[serde(default)]
     pub scope_is_exact: bool,
     #[serde(default)]

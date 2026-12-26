@@ -28,7 +28,7 @@ Reports
   inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json]
              Lists local dependencies without creating a security report
   import     --format sarif|cyclonedx|bun-audit|yarn-audit --input FILE [--scope NAME]
-             [--category NAME] [--lockfile yarn.lock [--manifest package.json]]
+             [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
              [--skipped N] [--confirm-complete] [--output text|json]
              A signed statement replaces the options that describe the report:
@@ -134,6 +134,7 @@ const COMMANDS: &[Entry] = &[
             "--observed-at",
             "--skipped",
             "--output",
+            "--data-info",
             "--statement",
             "--signature",
             "--lockfile",

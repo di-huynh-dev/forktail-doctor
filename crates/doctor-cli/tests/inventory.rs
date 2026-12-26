@@ -69,3 +69,66 @@ fn inventory_alone_never_creates_security_evidence() {
         2,
     );
 }
+
+fn import_args(data: &str) -> Vec<&str> {
+    vec![
+        "import",
+        "--format",
+        "yarn-audit",
+        "--input",
+        "cases/yarn-empty.jsonl",
+        "--lockfile",
+        "inventory/yarn.lock",
+        "--data-info",
+        data,
+        "--observed-at",
+        "2026-01-02T10:00:00Z",
+        "--revision",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--confirm-complete",
+        "--output",
+        "json",
+    ]
+}
+
+fn describe(desk: &Desk, revision: &str, published: &str) -> PathBuf {
+    let path = desk.0.path().join("data-info.json");
+    fs::write(&path,serde_json::json!({"source":"synthetic","revision":revision,"published_at":published,"acquired_at":"2026-01-02T09:00:00Z"}).to_string()).unwrap();
+    path
+}
+
+#[test]
+fn inventory_and_data_revision_survive_reopen_and_failed_input() {
+    let desk = Desk::new();
+    let path = describe(&desk, "v1", "2026-01-01T00:00:00Z");
+    let args = import_args(path.to_str().unwrap());
+    desk.run(&args, 0);
+    let latest = || desk.json(&["export", "--latest"], 0);
+    let first = latest();
+    let run = &first["run"];
+    assert_eq!(run["origin"], "imported");
+    assert_eq!(run["data"]["revision"]["text"], "v1");
+    let inventory = &run["inventory"];
+    assert_eq!(inventory["components"], 3);
+    for digest in [
+        &inventory["lockfile_sha256"],
+        &inventory["manifest_sha256"],
+        &run["input_sha256"],
+    ] {
+        assert_eq!(digest.as_str().unwrap().len(), 64);
+    }
+    desk.run(&args, 0);
+    assert_eq!(latest(), first);
+    fs::write(&path, "{").unwrap();
+    desk.run(&args, 2);
+    assert_eq!(latest(), first);
+    describe(&desk, "v2", "2026-01-02T00:00:00Z");
+    desk.run(&args, 0);
+    let second = latest();
+    assert_ne!(second["run"]["id"], run["id"]);
+    assert_eq!(second["run"]["observed_at"], run["observed_at"]);
+    assert_eq!(
+        desk.json(&["export", "--run", run["id"].as_str().unwrap()], 0),
+        first
+    );
+}

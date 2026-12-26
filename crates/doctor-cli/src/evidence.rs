@@ -36,7 +36,8 @@ const DEFAULT_RETENTION_DAYS: i64 = 90;
 
 const USES: &str = "runtime, development, unknown";
 
-const STATED_OPTIONS: [&str; 10] = [
+const STATED_OPTIONS: [&str; 11] = [
+    "--data-info",
     "--category",
     "--scope",
     "--revision",
@@ -155,6 +156,17 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         confirm_complete: args.has("--confirm-complete"),
         attestation: None,
         lockfile: read_lockfile(args)?,
+        data: args
+            .path("--data-info")?
+            .map(|path| {
+                let limits = Limits {
+                    max_bytes: 4096,
+                    ..Limits::DEFAULT
+                };
+                let bytes = read_report(&path, &limits)?;
+                doctor_core::data_info::read_data_info(bytes.as_slice())
+            })
+            .transpose()?,
     };
     let name = input.to_string_lossy();
     let bytes = read_report(&input, &Limits::DEFAULT).map_err(|e| Failure::about(&name, e))?;
