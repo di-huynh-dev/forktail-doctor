@@ -445,7 +445,13 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
                 &mut gaps,
                 &mut notes,
             );
-            let found = assess(input.scope, input, policy);
+            let coverage = crate::assessment::CoverageInput {
+                head: input.head,
+                expected: Some(input.expected.revision.id()),
+                trusted_keys: input.trusted_keys,
+                now: input.now,
+            };
+            let found = assess(input.scope, &coverage, policy);
             gaps.extend(
                 found
                     .units
@@ -714,7 +720,7 @@ fn evaluate(
     }
 }
 
-pub(crate) fn dependency_gaps(
+pub fn dependency_gaps(
     run: &crate::model::Run,
     now: Timestamp,
     policy: &Policy,

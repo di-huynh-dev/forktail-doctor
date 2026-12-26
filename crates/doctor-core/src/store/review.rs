@@ -360,6 +360,20 @@ impl Store {
         Ok(id)
     }
 
+    pub fn last_evaluation(&self, project: &ProjectId) -> Result<Option<GateReport>> {
+        let row: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT record FROM evaluations WHERE project_id = ?1 ORDER BY seq DESC LIMIT 1",
+                params![project.as_str()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        row.map(|record| serde_json::from_str(&record).map_err(damaged_record))
+            .transpose()
+    }
+
     pub fn evaluation(&self, id: &EvaluationId) -> Result<(ProjectId, GateReport)> {
         let stored: Option<(String, String)> = self
             .connection

@@ -9,9 +9,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Error, Result,
     evidence::Evidence,
-    model::{Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId, scope_name},
+    model::{
+        Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId, TrustedKeyId,
+        scope_name,
+    },
     policy::Policy,
-    review::{ExpectedRevision, GateInput, Reason},
+    review::Reason,
     text::SafeText,
     trust,
 };
@@ -160,9 +163,16 @@ struct Candidate<'a> {
     state: UnitState,
 }
 
-pub(crate) fn assess(
+pub struct CoverageInput<'a> {
+    pub head: &'a [Evidence],
+    pub expected: Option<&'a str>,
+    pub trusted_keys: &'a BTreeSet<TrustedKeyId>,
+    pub now: Timestamp,
+}
+
+pub fn assess(
     scope: Option<&ExpectedScope>,
-    input: &GateInput<'_>,
+    input: &CoverageInput<'_>,
     policy: &Policy,
 ) -> Assessment {
     let units: Vec<_> = scope
@@ -205,7 +215,7 @@ pub(crate) fn assess(
     }
 }
 
-fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> UnitResult {
+fn assess_unit(unit: &ExpectedUnit, input: &CoverageInput<'_>, policy: &Policy) -> UnitResult {
     let empty = |state, note: Option<SafeText>| UnitResult {
         category: unit.category,
         scope: unit.scope.clone(),
@@ -310,9 +320,11 @@ fn is_same_scope(unit: &ExpectedUnit, evidence: &Evidence) -> bool {
     both_exact || !unit.scope.may_have_changed()
 }
 
-fn is_for_another_revision(evidence: &Evidence, expected: &ExpectedRevision) -> bool {
+fn is_for_another_revision(evidence: &Evidence, expected: Option<&str>) -> bool {
     let revision = evidence.run().revision.as_ref();
-    revision.is_some_and(|revision| revision.id() != expected.revision.id())
+    revision
+        .zip(expected)
+        .is_some_and(|(revision, id)| revision.id() != id)
 }
 
 fn state_of(evidence: &Evidence, row: &Coverage) -> UnitState {

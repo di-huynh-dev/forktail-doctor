@@ -370,3 +370,147 @@ fn text_from_reports_is_never_used_as_markup() {
         assert!(!script.contains(name), "{name}");
     }
 }
+
+#[test]
+fn live_coverage_uses_declared_parts_and_the_same_data_age_as_gate() {
+    let desk = Desk::new();
+    let server = desk.serve();
+    desk.run(&[
+        "scope",
+        "set",
+        "--unit",
+        "dependencies=web",
+        "--unit",
+        "dependencies=worker",
+        "--exclude",
+        "dependencies=demo",
+        "--reason",
+        "Example only",
+        "--format",
+        "json",
+    ]);
+    let before = server.report();
+    assert_eq!(
+        before["assessment"]["totals"]["dependencies"]["expected"],
+        2
+    );
+    let info = desk.path("info.json");
+    let now = jiff::Timestamp::now();
+    let observed = now - jiff::SignedDuration::from_hours(1);
+    let published = now - jiff::SignedDuration::from_hours(48);
+    fs::write(&info,json!({"source":"synthetic","revision":"edition1","published_at":published,"acquired_at":observed}).to_string()).unwrap();
+    let input =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/cases/yarn-empty.jsonl");
+    let sha = "a".repeat(40);
+    desk.run(&[
+        "import",
+        "--format",
+        "yarn-audit",
+        "--input",
+        input.to_str().unwrap(),
+        "--data-info",
+        info.to_str().unwrap(),
+        "--scope",
+        "web",
+        "--revision",
+        &sha,
+        "--observed-at",
+        &observed.to_string(),
+        "--confirm-complete",
+        "--output",
+        "json",
+    ]);
+    let snapshot = desk.run(&["snapshot", "--format", "json"]);
+    let gate = |hours| {
+        desk.run(&[
+            "gate",
+            "--snapshot",
+            snapshot["snapshot"]["id"].as_str().unwrap(),
+            "--policy",
+            "dependencies",
+            "--revision",
+            &sha,
+            "--max-age-hours",
+            hours,
+            "--format",
+            "json",
+        ])
+    };
+    let check = |age: &str, usable: u64| {
+        let report = server.report();
+        let rows = coverage(&report, "dependencies");
+        let part = |scope: &str| {
+            rows.iter()
+                .find(|r| r["scope"] == scope)
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(rows.len(), 3);
+        assert_eq!(part("worker")["state"], "not_scanned");
+        assert_eq!(part("demo")["state"], "excluded");
+        assert_eq!(part("web")["data_freshness"], age);
+        assert_eq!(part("web")["data"]["source"]["text"], "synthetic");
+        assert_eq!(
+            part("web")["state"],
+            if usable == 0 { "incomplete" } else { "checked" }
+        );
+        assert_eq!(
+            report["assessment"]["totals"]["dependencies"]["usable"],
+            usable
+        );
+        report
+    };
+    check("stale", 0);
+    let original = gate("24");
+    let stale = check("stale", 0);
+    assert_eq!(stale["assessment"], original["assessment"]);
+    assert_eq!(stale["gate"]["verdict"], "inconclusive");
+    let longer = gate("72");
+    assert_eq!(check("current", 1)["assessment"], longer["assessment"]);
+    desk.run(&[
+        "scope",
+        "set",
+        "--unit",
+        "dependencies=web",
+        "--format",
+        "json",
+    ]);
+    let changed = server.report();
+    assert!(changed["gate"].is_null());
+    assert_eq!(
+        changed["assessment"]["totals"]["dependencies"]["expected"],
+        1
+    );
+}
+
+#[test]
+fn undeclared_scope_still_shows_unknown_advisory_age() {
+    let desk = Desk::new();
+    let info = desk.path("unknown.json");
+    fs::write(&info, r#"{"source":"synthetic"}"#).unwrap();
+    let input =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/cases/yarn-empty.jsonl");
+    desk.run(&[
+        "import",
+        "--format",
+        "yarn-audit",
+        "--input",
+        input.to_str().unwrap(),
+        "--data-info",
+        info.to_str().unwrap(),
+        "--observed-at",
+        &jiff::Timestamp::now().to_string(),
+        "--confirm-complete",
+        "--output",
+        "json",
+    ]);
+    let server = desk.serve();
+    let report = server.report();
+    assert_eq!(report["assessment"]["coverage"], "unknown");
+    assert!(report["gate"].is_null());
+    let row = coverage(&report, "dependencies")[0];
+    assert_eq!(row["state"], "incomplete");
+    assert_eq!(row["data_gaps"], json!(["ADVISORY_DATA_UNKNOWN"]));
+    assert_eq!(row["data_freshness"], "unknown");
+    assert!(!row["next_actions"][0].as_str().unwrap().is_empty());
+}

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::live::Live;
 use doctor_core::{
     Error, Result,
     context::ProjectContext,
@@ -12,14 +13,13 @@ use doctor_core::{
     schema::SCHEMA_VERSION,
     store::Store,
 };
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::scan::count;
 
 const MAX_RUNS: usize = 300;
-const FRESH_HOURS: i64 = 24;
 
 #[derive(Default, Serialize)]
 struct Changes {
@@ -151,17 +151,42 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
     past
 }
 
-fn row(check: &ScanCheck, at: Timestamp, origin: Origin, now: Timestamp) -> Value {
+fn row(
+    check: &ScanCheck,
+    at: Timestamp,
+    origin: Origin,
+    now: Timestamp,
+    evidence: Option<&Evidence>,
+    live: &Live,
+) -> Value {
+    let run = evidence.map(Evidence::run);
+    let data = run.and_then(|r| r.data.as_ref());
+    let age =
+        data.map(|d| d.freshness(now, run.and_then(|r| r.observed_at), live.policy.max_age()));
+    let gaps: Vec<_> = run
+        .into_iter()
+        .flat_map(|r| doctor_core::review::dependency_gaps(r, now, &live.policy))
+        .flatten()
+        .collect();
+    let state = if check.state == ScanState::Checked && !gaps.is_empty() {
+        ScanState::Incomplete
+    } else {
+        check.state
+    };
     json!({
         "category": check.category,
         "tool": check.tool,
         "scope": check.scope,
-        "state": check.state,
+        "state": state,
+        "data":data,
+        "data_freshness":age,
+        "data_gaps":gaps,
+        "next_actions":gaps.iter().copied().map(doctor_core::review::next_action).collect::<Vec<_>>(),
         "detail": check.detail,
         "checked": check.checked,
         "skipped": check.skipped,
         "at": at,
-        "is_old": now.duration_since(at) > SignedDuration::from_hours(FRESH_HOURS),
+        "is_old": now.duration_since(at) > live.policy.max_age(),
         "origin": origin,
     })
 }
@@ -187,7 +212,12 @@ fn is_about(run: &Evidence, category: Category) -> bool {
         || run.findings().iter().any(|f| f.category == category)
 }
 
-fn coverage(runs: &[Evidence], scan: Option<&ScanRecord>, now: Timestamp) -> Vec<Value> {
+fn coverage(
+    runs: &[Evidence],
+    scan: Option<&ScanRecord>,
+    now: Timestamp,
+    live: &Live,
+) -> Vec<Value> {
     let mut rows = Vec::new();
     let mut listed = HashSet::new();
     for (scan, check) in scan
@@ -203,16 +233,30 @@ fn coverage(runs: &[Evidence], scan: Option<&ScanRecord>, now: Timestamp) -> Vec
         if !(is_unsupported && runs.iter().any(|run| is_about(run, check.category))) {
             rows.push((
                 check.category,
-                row(check, scan.scanned_at, Origin::Provider, now),
+                row(
+                    check,
+                    scan.scanned_at,
+                    Origin::Provider,
+                    now,
+                    check
+                        .run_id
+                        .as_ref()
+                        .and_then(|id| runs.iter().find(|r| &r.run().id == id)),
+                    live,
+                ),
             ));
         }
     }
     for run in runs.iter().filter(|run| !listed.contains(&run.run().id)) {
         if let Some(check) = check_of(run) {
             let at = run.run().ordered_at();
-            rows.push((check.category, row(&check, at, run.run().origin, now)));
+            rows.push((
+                check.category,
+                row(&check, at, run.run().origin, now, Some(run), live),
+            ));
         }
     }
+    live.add_declared_parts(&mut rows);
     for category in SECURITY_CATEGORIES {
         if rows.iter().any(|(known, _)| *known == category) {
             continue;
@@ -383,6 +427,7 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
     summary.insert("total", Some(count(open.iter().copied())));
     let newest_run = history.first().map(|summary| summary.run.ordered_at());
     let newest_scan = scans.first();
+    let live = Live::load(store, &project.id, &latest, newest_scan, now)?;
     Ok(json!({
         "schema_version": SCHEMA_VERSION,
         "project": {"id": project.id, "name": project.name.as_str()},
@@ -392,7 +437,10 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
         "summary": summary,
         "set_aside": findings.len() - open.len(),
         "steps": plan(open.iter().copied(), &context_of(&latest, &scans)),
-        "coverage": coverage(&latest, newest_scan, now),
+        "coverage": coverage(&latest, newest_scan, now,&live),
+        "assessment":live.assessment,
+        "coverage_policy":live.policy,
+        "gate":live.gate,
         "history": past.events,
         "history_is_shortened": is_shortened,
         "findings": findings.into_iter().map(|(_, _, finding)| finding).collect::<Vec<_>>(),

@@ -38,6 +38,8 @@ const USE = {
 };
 const STATE = {
   checked: "Checked",
+  excluded: "Excluded",
+  not_evaluated: "Outside policy",
   unconfirmed: "Checked, not confirmed",
   incomplete: "Partly checked",
   failed: "Failed",
@@ -181,11 +183,91 @@ function when(report) {
   return text + ".";
 }
 
+function isGap(row) {
+  return (
+    !row.scope_state &&
+    (row.is_old ||
+      ["failed", "not_scanned", "incomplete", "unconfirmed"].includes(
+        row.state,
+      ))
+  );
+}
+
+function rowState(row) {
+  if (row.scope_state) return STATE[row.scope_state];
+  if (row.state === "failed") return STATE.failed;
+  if (row.data_freshness === "stale") return "Advisory data expired";
+  if (row.data_freshness === "unknown") return "Advisory age unknown";
+  if (row.is_old) return "Report expired";
+  return STATE[row.state];
+}
+
+function coverageSummary(report, overview) {
+  const { assessment, coverage_policy: policy, gate } = report;
+  const box = make("div", { css: "scope-summary" });
+  const counts = Object.entries(assessment.totals).map(
+    ([category, total]) =>
+      CATEGORY[category] +
+      " · " +
+      total.usable +
+      "/" +
+      total.expected +
+      " usable" +
+      (total.excluded ? " · " + total.excluded + " excluded" : ""),
+  );
+  const title = assessment.scope
+    ? "Declared coverage · " + assessment.coverage
+    : "Coverage unknown · No scope declared";
+  box.append(
+    make("strong", { text: title }),
+    ...counts.map((text) => make("span", { text })),
+  );
+  if (overview)
+    box.append(
+      make("a", { href: link("coverage"), text: "Review coverage →" }),
+    );
+  else {
+    const policyText =
+      (gate ? "Last gate policy" : "Default policy") +
+      " · " +
+      policy.name +
+      " · " +
+      plural(policy.max_age_hours, "hour") +
+      " maximum age" +
+      (policy.enforced ? " · verified reports required" : "");
+    box.append(make("span", { css: "dim", text: policyText }));
+    if (gate)
+      box.append(
+        make("span", {
+          css: "dim",
+          text:
+            "Recorded decision · " +
+            gate.verdict +
+            " at " +
+            time(gate.evaluated_at),
+        }),
+      );
+    if (assessment.scope)
+      for (const key of policy.required_categories) {
+        if (!assessment.totals[key]?.expected)
+          box.append(
+            make("span", {
+              css: "state-failed",
+              text:
+                CATEGORY[key] +
+                " requires at least one declared, non-excluded scope.",
+            }),
+          );
+      }
+  }
+  return box;
+}
+
 function whyEmpty(report, category) {
-  const states = report.coverage
-    .filter((row) => row.category === category)
-    .map((row) => row.state);
-  return ["failed", "not_scanned"].find((name) => states.includes(name));
+  const issue = report.coverage.find(
+    (row) => row.category === category && isGap(row),
+  );
+  return issue ? rowState(issue) : null;
 }
 
 function tracks(report) {
@@ -229,10 +311,10 @@ function tracks(report) {
           ),
         );
       }
-    } else if (counts) {
+    } else if (counts && !reason) {
       track.append(make("span", { css: "none", text: "Nothing open" }));
     } else {
-      const text = STATE[reason] || STATE.nothing_to_check;
+      const text = reason || STATE.nothing_to_check;
       track.append(
         make(
           "div",
@@ -423,9 +505,7 @@ function sideNotes(report) {
           text: "There is no earlier check of the same area to compare with.",
         }),
   );
-  const gaps = report.coverage.filter((row) =>
-    ["failed", "not_scanned", "incomplete"].includes(row.state),
-  );
+  const gaps = report.coverage.filter(isGap);
   const missing = make(
     "section",
     {},
@@ -447,7 +527,10 @@ function sideNotes(report) {
               }),
               make("span", {
                 css: "dim",
-                text: STATE[row.state] + ". " + (row.detail || ""),
+                text:
+                  rowState(row) +
+                  ". " +
+                  (row.detail || row.next_actions?.[0] || ""),
               }),
             ),
           ),
@@ -482,9 +565,16 @@ function overview(report) {
       make(
         "div",
         { css: "wrap" },
-        make("h1", { text: headline(counts) }),
+        make("h1", {
+          text: !report.history.length
+            ? "Waiting for the first report"
+            : !total(counts) && report.coverage.some(isGap)
+              ? "No open issues reported · Coverage gaps remain"
+              : headline(counts),
+        }),
         plan && make("p", { css: "lead", text: plan }),
         make("p", { css: "when dim", text: when(report) }),
+        coverageSummary(report, true),
         severityLegend(counts, true),
         tracks(report),
       ),
@@ -969,6 +1059,34 @@ function historyView(report) {
   ];
 }
 
+function coverageDetail(row) {
+  const cell = make("td", { css: "dim coverage-detail" });
+  const details = [row.detail, row.scope_note];
+  if (row.data) {
+    const d = row.data;
+    details.push(
+      "Advisory data · " +
+        d.source.text +
+        " · " +
+        (d.revision?.text || "Unknown revision") +
+        " · " +
+        row.data_freshness,
+      "Published " +
+        time(d.published_at) +
+        " · Acquired " +
+        time(d.acquired_at),
+    );
+  }
+  for (const reason of row.scope_reasons || []) {
+    if (!row.data_gaps?.includes(reason))
+      details.push(reason.toLowerCase().replaceAll("_", " "));
+  }
+  details.push(...(row.next_actions || []));
+  for (const detail of new Set(details.filter(Boolean)))
+    cell.append(make("div", { text: detail }));
+  return cell;
+}
+
 function coverageRow(row) {
   const amounts = [
     row.checked === null || row.checked === undefined
@@ -991,19 +1109,20 @@ function coverageRow(row) {
     make(
       "td",
       { css: "nowrap" },
-      make("span", { css: "state-" + row.state, text: STATE[row.state] }),
+      make("span", {
+        css: isGap(row) ? "state-failed" : "state-" + row.state,
+        text: rowState(row),
+      }),
       amounts.length
         ? make("span", { css: "sub", text: amounts.join(", ") })
         : "",
     ),
-    make("td", { css: "dim", text: row.detail || "" }),
+    coverageDetail(row),
     make(
       "td",
       { css: "nowrap" },
-      row.at ? time(row.at) : "Never",
-      row.is_old
-        ? make("span", { css: "sub", text: "More than a day old" })
-        : "",
+      row.at ? time(row.at) : "–",
+      row.is_old ? make("span", { css: "sub", text: "Outside age limit" }) : "",
     ),
   );
 }
@@ -1015,9 +1134,10 @@ function coverageView(report) {
       "div",
       { css: "wrap page" },
       make("h1", { text: "Coverage" }),
+      coverageSummary(report, false),
       make("p", {
         css: "dim below",
-        text: "What was checked, and what was not. A gap here means that nothing is known about that part.",
+        text: "Usable scopes are counted once per area. Coverage reflects the current age of the evidence.",
       }),
       make(
         "div",
@@ -1071,7 +1191,10 @@ function render() {
     else item.removeAttribute("aria-current");
   }
   const main = get("main");
-  if (!report?.history.length) {
+  if (
+    !report?.history.length &&
+    !(report?.assessment.scope && ["overview", "coverage"].includes(state.view))
+  ) {
     main.replaceChildren(firstRun());
     return;
   }

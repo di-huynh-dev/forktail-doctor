@@ -676,3 +676,25 @@ dialog .words {
     forced-color-adjust: none;
   }
 }
+.scope-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 20px;
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--quiet);
+  border-left: 3px solid var(--river);
+  font-size: 14px;
+}
+.scope-summary a {
+  margin-left: auto;
+}
+.coverage-detail {
+  white-space: normal;
+  min-width: 16em;
+  overflow-wrap: anywhere;
+}
+.coverage-detail div + div {
+  margin-top: 4px;
+}

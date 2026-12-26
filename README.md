@@ -72,6 +72,10 @@ forktail-doctor web
 
 Open the address that it prints. The page has four views: an overview with the open issues of each area and what to do first, all issues with search and filters, the history of checks, and what was not scanned. It shows results from `scan` and from imported reports, and it loads new results when you return to the tab.
 
+Overview and Coverage show usable scopes against the declared total for each area. A missing scope stays visible even when another scope has a complete report. Report age and advisory data age are evaluated separately. Coverage shows the advisory source, revision, publication and acquisition times when available.
+
+The dashboard uses the latest saved gate policy when the evidence and scope declaration still match and no later scan has run. Otherwise it uses the default security policy. The recorded decision reflects its original evaluation time. The dashboard recalculates coverage at refresh time without saving a new decision.
+
 The page is only for reading. To record a decision, copy the command that an issue shows. The server listens only on this computer, and the address contains a random part that changes at every start. Anyone on this computer who has the address can read the results while the command runs, so do not share it. Nothing is loaded from the internet.
 
 ### Limits
