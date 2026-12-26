@@ -64,11 +64,12 @@ pub(crate) fn parse(
         );
     }
     let lock = context.options.lockfile.as_ref();
-    let skipped = lock.map(|lock| {
+    let mut skipped = None;
+    if let Some(lock) = lock {
         let left_out = lock.len().saturating_sub(checked);
         if left_out > 0 {
             reasons.push(format!(
-                "Yarn checked {checked} of {} packages in the lockfile. Run yarn audit without --groups",
+                "Yarn counted {checked} of {} packages in the lockfile",
                 lock.len()
             ));
         }
@@ -78,19 +79,19 @@ pub(crate) fn parse(
                 lock.unchecked()
             ));
         }
-        left_out + lock.unchecked()
-    });
+        skipped = Some(left_out + lock.unchecked()).filter(|count| *count > 0);
+    }
     if skipped.is_none() {
         warnings.push(Warning::SkipCountUnknown);
-        reasons.push(
-            "Yarn does not say which packages it left out. Add --lockfile to find out".to_string(),
-        );
+        reasons.push(match lock {
+            Some(_) => "Yarn can count a package more than once, so its total does not prove that every package was checked".to_string(),
+            None => "Yarn does not say which packages it left out. Add --lockfile to find known gaps".to_string(),
+        });
     }
-    let completeness = match skipped {
-        _ if is_partial => Completeness::Partial,
-        Some(0) => Completeness::Complete,
-        Some(_) => Completeness::Partial,
-        None => Completeness::Unknown,
+    let completeness = if is_partial || skipped.is_some() {
+        Completeness::Partial
+    } else {
+        Completeness::Unknown
     };
     Ok(vec![ParsedRun {
         producer: Producer {
@@ -259,28 +260,37 @@ mod tests {
         let manifest = r#"{"devDependencies": {"left": "^1.0.0"}}"#;
         let lines = [line("left", 1, "high", "1.0.0"), summary(1, 1)];
         let run = import(&lines, with_lock(lock, manifest)).unwrap();
-        assert_eq!(run.run().status, RunStatus::Complete);
+        assert_eq!(run.run().status, RunStatus::Partial);
         let finding = &run.findings()[0];
         assert_eq!(finding.dependency_use, DependencyUse::Development);
         assert_eq!(finding.brought_in_by.as_ref().unwrap().as_str(), "left");
     }
 
     #[test]
-    fn hidden_and_skipped_packages_are_never_a_complete_check() {
+    fn a_package_total_never_proves_a_complete_check() {
         let lock = "left@1:\n  version \"1.0.0\"\n\nright@1:\n  version \"1.0.0\"\n";
         let alias = "\"left@npm:other@1\":\n  version \"1.0.0\"\n";
         for (lock, lines, skipped) in [
-            (lock, [summary(1, 2)], 0),
-            (lock, [summary(0, 1)], 1),
-            (alias, [summary(0, 1)], 1),
+            (lock, [summary(1, 2)], None),
+            (lock, [summary(0, 1)], Some(1)),
+            (lock, [summary(0, 2)], None),
+            (lock, [summary(0, 9)], None),
+            (alias, [summary(0, 1)], Some(1)),
         ] {
             let run = import(&lines, with_lock(lock, "{}")).unwrap();
             assert_eq!(run.run().status, RunStatus::Partial, "{lines:?}");
-            assert_eq!(run.coverage()[0].skipped, Some(skipped));
+            assert_eq!(run.coverage()[0].skipped, skipped);
         }
-        let clean = import(&[summary(0, 2)], with_lock(lock, "{}")).unwrap();
-        assert_eq!(clean.run().status, RunStatus::Complete);
-        assert_eq!(clean.coverage()[0].checked, Some(2));
+        let confirm = |total| {
+            let options = ImportOptions {
+                confirm_complete: true,
+                ..with_lock(lock, "{}")
+            };
+            import(&[summary(0, total)], options).unwrap()
+        };
+        assert_eq!(confirm(2).run().status, RunStatus::Complete);
+        assert_eq!(confirm(2).coverage()[0].checked, Some(2));
+        assert_eq!(confirm(1).run().status, RunStatus::Partial);
     }
 
     #[test]

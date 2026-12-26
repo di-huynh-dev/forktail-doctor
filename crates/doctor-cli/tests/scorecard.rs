@@ -8,12 +8,13 @@ use std::{
 use serde_json::{Value, json};
 
 const REPEATS: usize = 3;
-const DOMAINS: [&str; 5] = [
+const DOMAINS: [&str; 6] = [
     "container",
     "dependencies",
     "infrastructure",
     "secrets",
     "source_security",
+    "unknown",
 ];
 const SCORECARDS: [&str; 4] = [
     "import_fidelity",
@@ -87,46 +88,68 @@ fn evaluate(case: &Value) -> Value {
     json!({"status": exported["run"]["status"], "findings": findings})
 }
 
-fn kept_records(expected: &Value, actual: &Value) -> (u64, u64) {
+fn kept_records(expected: &Value, actual: &Value) -> BTreeMap<String, (u64, u64)> {
     let mut left = actual["findings"].as_array().unwrap().clone();
-    let wanted = expected["findings"].as_array().unwrap();
-    let mut kept = 0;
-    for finding in wanted {
+    let mut totals: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for finding in expected["findings"].as_array().unwrap() {
+        let total = totals.entry(word(finding, "category").into()).or_default();
+        total.1 += 1;
         if let Some(index) = left.iter().position(|other| other == finding) {
             left.remove(index);
-            kept += 1;
+            total.0 += 1;
         }
     }
-    let added = left.len() as u64;
-    (kept, wanted.len() as u64 + added)
+    for invented in left {
+        let category = word(&invented, "category").to_string();
+        totals.entry(category).or_default().1 += 1;
+    }
+    totals
+}
+
+fn score_import(case: &Value, actual: &Value) -> BTreeMap<String, (u64, u64)> {
+    let mut totals = kept_records(&case["expected"], actual);
+    let was_read = actual["status"] != "refused";
+    let total = totals.entry(word(case, "domain").into()).or_default();
+    total.0 += u64::from(was_read);
+    total.1 += 1;
+    totals
 }
 
 fn score(cases: &[Value]) -> Value {
-    let mut totals: BTreeMap<(&str, &str), (u64, u64)> = SCORECARDS
+    let mut totals: BTreeMap<(&str, String), (u64, u64)> = SCORECARDS
         .iter()
-        .flat_map(|card| DOMAINS.iter().map(move |domain| ((*card, *domain), (0, 0))))
+        .flat_map(|card| {
+            DOMAINS
+                .iter()
+                .map(move |domain| ((*card, domain.to_string()), (0, 0)))
+        })
         .collect();
     for case in cases {
         let results: Vec<_> = (0..REPEATS).map(|_| evaluate(case)).collect();
         let actual = &results[0];
         let expected = &case["expected"];
-        let (won, of) = match word(case, "scorecard") {
-            "import_fidelity" => kept_records(expected, actual),
-            "coverage_accounting" => (u64::from(expected["status"] == actual["status"]), 1),
+        let domain = word(case, "domain");
+        let card = word(case, "scorecard");
+        let found = match card {
+            "import_fidelity" => score_import(case, actual),
+            "coverage_accounting" => {
+                let is_right = expected["status"] == actual["status"];
+                BTreeMap::from([(domain.to_string(), (u64::from(is_right), 1))])
+            }
             other => panic!("no way to score {other}"),
         };
-        if won != of {
+        if found.values().any(|(won, of)| won != of) {
             eprintln!("{}: expected {expected}, found {actual}", word(case, "id"));
         }
         let is_stable = results.iter().all(|result| result == actual);
-        let domain = word(case, "domain");
-        for (card, won, of) in [
-            (word(case, "scorecard"), won, of),
-            ("reliability", u64::from(is_stable), 1),
-        ] {
-            let total = totals.get_mut(&(card, domain)).unwrap();
-            total.0 += won;
-            total.1 += of;
+        let stable = BTreeMap::from([(domain.to_string(), (u64::from(is_stable), 1))]);
+        let card = SCORECARDS.iter().find(|name| **name == card).unwrap();
+        for (card, found) in [(*card, found), ("reliability", stable)] {
+            for (domain, (won, of)) in found {
+                let total = totals.get_mut(&(card, domain)).unwrap();
+                total.0 += won;
+                total.1 += of;
+            }
         }
     }
     let mut scorecard = json!({"manifest_version": 1, "repeats": REPEATS});
@@ -185,10 +208,18 @@ fn imports_never_count_as_detection() {
 
 #[test]
 fn invented_and_lost_records_lower_the_score() {
-    let row = |rule: &str| json!({"rule": rule});
-    let expected = json!({"findings": [row("a"), row("b")]});
-    let of = |findings: Value| kept_records(&expected, &json!({"findings": findings}));
-    assert_eq!(of(json!([row("b"), row("a")])), (2, 2));
-    assert_eq!(of(json!([row("a")])), (1, 2));
-    assert_eq!(of(json!([row("a"), row("a"), row("b")])), (2, 3));
+    let row = |rule: &str| json!({"rule": rule, "category": "secrets"});
+    let case = json!({"domain": "secrets", "expected": {"findings": [row("a"), row("b")]}});
+    let of = |status: &str, findings: Value| {
+        score_import(&case, &json!({"status": status, "findings": findings}))["secrets"]
+    };
+    assert_eq!(of("complete", json!([row("b"), row("a")])), (3, 3));
+    assert_eq!(of("complete", json!([row("a")])), (2, 3));
+    assert_eq!(
+        of("complete", json!([row("a"), row("a"), row("b")])),
+        (3, 4)
+    );
+    let benign = json!({"domain": "secrets", "expected": {"findings": []}});
+    let refused = json!({"status": "refused", "findings": []});
+    assert_eq!(score_import(&benign, &refused)["secrets"], (0, 1));
 }

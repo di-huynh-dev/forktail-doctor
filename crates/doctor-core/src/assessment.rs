@@ -109,6 +109,8 @@ pub struct UnitResult {
 pub struct UnitTotals {
     pub expected: u64,
     pub completed: u64,
+    #[serde(default)]
+    pub usable: u64,
     pub excluded: u64,
 }
 
@@ -116,6 +118,8 @@ pub struct UnitTotals {
 pub struct Assessment {
     pub scope: Option<ScopeId>,
     pub coverage: ScopeCoverage,
+    #[serde(default)]
+    pub declared_later: bool,
     pub totals: BTreeMap<Category, UnitTotals>,
     pub units: Vec<UnitResult>,
 }
@@ -143,15 +147,20 @@ pub(crate) fn assess(
             state => {
                 let total = totals.entry(unit.category).or_default();
                 total.expected += 1;
-                total.completed += u64::from(state == UnitState::Completed);
+                let is_completed = state == UnitState::Completed;
+                total.completed += u64::from(is_completed);
+                total.usable += u64::from(is_completed && unit.reasons.is_empty());
             }
         }
     }
+    let has_unit = |category| {
+        let total: Option<&UnitTotals> = totals.get(category);
+        total.is_some_and(|total| total.expected > 0)
+    };
     let coverage = if totals.values().all(|total| total.expected == 0) {
         ScopeCoverage::Unknown
-    } else if totals
-        .values()
-        .all(|total| total.completed == total.expected)
+    } else if policy.required_categories.iter().all(has_unit)
+        && totals.values().all(|total| total.usable == total.expected)
     {
         ScopeCoverage::Complete
     } else {
@@ -160,6 +169,7 @@ pub(crate) fn assess(
     Assessment {
         scope: scope.map(|scope| scope.id.clone()),
         coverage,
+        declared_later: false,
         totals,
         units,
     }

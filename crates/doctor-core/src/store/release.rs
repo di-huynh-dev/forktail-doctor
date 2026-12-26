@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use crate::{
     Error, Result,
-    assessment::ExpectedScope,
+    assessment::{ExpectedScope, ScopeCoverage},
     identity::digest_text,
     model::{
         DeploymentEvidence, DeploymentTarget, EvaluationId, FixStep, Project, ProjectId, Revision,
@@ -243,6 +243,16 @@ impl Store {
             policy: item.policy.as_ref(),
             scope: item.scope.as_ref().or(current.as_ref()),
         })?;
+        if let Some(found) = decision
+            .assessment
+            .as_mut()
+            .filter(|found| found.scope.is_some())
+            && item.evaluation.is_some()
+            && item.scope.is_none()
+        {
+            found.coverage = ScopeCoverage::Unknown;
+            found.declared_later = true;
+        }
         let decisions = self.decisions_at(project, now)?;
         let mut coverage_gaps = Vec::new();
         let mut exceptions = Vec::new();

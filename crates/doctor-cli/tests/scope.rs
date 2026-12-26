@@ -219,7 +219,7 @@ fn a_missing_scope_is_named_and_counted() {
     desk.declare(&SOURCE, &[]);
     desk.import(&WEB);
     desk.import(&API);
-    let two_of_three = json!({"expected": 3, "completed": 2, "excluded": 0});
+    let two_of_three = json!({"expected": 3, "completed": 2, "usable": 2, "excluded": 0});
     let (code, report) = desk.gate(&[]);
     assert_eq!(
         (code, codes(&report)),
@@ -317,6 +317,14 @@ fn every_expected_unit_reaches_one_clear_state() {
         desk.import(&report);
         let (code, report) = desk.gate(&[]);
         assert_eq!((code, codes(&report)), (expected_code, expected_codes));
+        let is_complete = report["assessment"]["coverage"] == "complete";
+        assert_eq!(is_complete, code == Some(0));
+        let shown = desk.gate_text();
+        assert_eq!(
+            shown.contains("Coverage: Complete"),
+            code == Some(0),
+            "{shown}"
+        );
         let web = unit(&report, "web");
         assert_eq!(web["state"], state);
         assert_eq!(web["freshness"].as_str().unwrap_or("none"), freshness);
@@ -351,6 +359,17 @@ fn an_exclusion_is_shown_and_never_replaces_a_required_check() {
     assert_eq!(unit(&report, "image")["note"]["text"], "Not used");
     let shown = desk.gate_text();
     assert!(shown.contains("image, excluded: Not used"), "{shown}");
+    assert!(shown.contains("1 excluded"), "{shown}");
+
+    let desk = Desk::new();
+    desk.declare(&["dependencies=web"], &["source-security=web"]);
+    desk.import(&Report {
+        tool: "OSV-Scanner",
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(code, Some(4));
+    assert_eq!(report["assessment"]["coverage"], "incomplete");
 
     let desk = Desk::new();
     desk.declare(&[], &["source-security=web"]);
@@ -479,4 +498,33 @@ fn a_mixed_report_satisfies_no_category() {
         codes(&report),
         ["REQUIRED_CATEGORY_MISSING", "EXPECTED_UNIT_MISSING"]
     );
+}
+
+#[test]
+fn unsigned_evidence_is_not_complete_coverage_when_enforced() {
+    let desk = Desk::new();
+    desk.declare(&SOURCE[..1], &[]);
+    desk.import(&WEB);
+    let (code, report) = desk.gate(&["--enforce"]);
+    assert_eq!(code, Some(4));
+    assert_eq!(unit(&report, "web")["state"], "completed");
+    assert_eq!(report["assessment"]["coverage"], "incomplete");
+}
+
+#[test]
+fn a_later_declaration_adds_gaps_but_never_completes_an_old_decision() {
+    for (units, verdict) in [(&SOURCE[..1], "pass"), (&SOURCE[..2], "inconclusive")] {
+        let desk = Desk::new();
+        desk.import(&WEB);
+        let (_, old) = desk.gate(&[]);
+        desk.declare(units, &[]);
+        let id = old["evaluation"].as_str().unwrap();
+        let words = ["passport", "--release", "v1", "--environment", "production"];
+        let words = [&words[..], &["--evaluation", id]].concat();
+        let decision = &desk.json(&words)["projects"][0]["decision"];
+        assert_eq!(decision["verdict"], verdict);
+        assert_eq!(decision["assessment"]["coverage"], "unknown");
+        let shown = desk.text(&words);
+        assert!(shown.contains("declared after this evaluation"), "{shown}");
+    }
 }

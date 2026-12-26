@@ -1,0 +1,125 @@
+{
+  "assessment": {
+    "coverage": "incomplete",
+    "declared_later": false,
+    "scope": "<any>",
+    "totals": {
+      "container": {
+        "completed": 0,
+        "excluded": 1,
+        "expected": 0,
+        "usable": 0
+      },
+      "source_security": {
+        "completed": 1,
+        "excluded": 0,
+        "expected": 2,
+        "usable": 1
+      }
+    },
+    "units": [
+      {
+        "category": "source_security",
+        "freshness": "current",
+        "note": null,
+        "provenance": "user_stated",
+        "reasons": [],
+        "runs": [
+          "<any>"
+        ],
+        "scope": {
+          "text": "project",
+          "truncated": false
+        },
+        "state": "completed"
+      },
+      {
+        "category": "source_security",
+        "freshness": null,
+        "note": null,
+        "provenance": null,
+        "reasons": [],
+        "runs": [],
+        "scope": {
+          "text": "api",
+          "truncated": false
+        },
+        "state": "missing"
+      },
+      {
+        "category": "container",
+        "freshness": null,
+        "note": {
+          "text": "Unused",
+          "truncated": false
+        },
+        "provenance": null,
+        "reasons": [],
+        "runs": [],
+        "scope": {
+          "text": "image",
+          "truncated": false
+        },
+        "state": "excluded"
+      }
+    ]
+  },
+  "baseline": null,
+  "checks": [
+    {
+      "category": "source_security",
+      "provenance": "user_stated",
+      "run_id": "<any>",
+      "scope": {
+        "text": "project",
+        "truncated": false
+      },
+      "tool": {
+        "text": "Semgrep",
+        "truncated": false
+      },
+      "usable": true
+    }
+  ],
+  "evaluated_at": "<any>",
+  "evaluation": "<any>",
+  "evidence": [
+    "<any>"
+  ],
+  "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expected_revision_source": "user_stated",
+  "gaps": [
+    {
+      "code": "EXPECTED_UNIT_MISSING",
+      "detail": "source_security in scope api. Reports of this category use the scopes project",
+      "finding_id": null,
+      "next_action": "Import a report for this scope, or exclude it with a reason in scope set",
+      "rule_id": null,
+      "run_id": null
+    }
+  ],
+  "not_covered": [
+    "secrets",
+    "dependencies",
+    "container",
+    "infrastructure"
+  ],
+  "notes": [],
+  "policy": {
+    "enforced": false,
+    "exceptions": [
+      "accepted_risk",
+      "false_positive"
+    ],
+    "max_age_hours": 24,
+    "name": "security",
+    "required_categories": [
+      "source_security"
+    ],
+    "version": 1
+  },
+  "schema_version": 1,
+  "snapshot": "<any>",
+  "verdict": "inconclusive",
+  "violations": []
+}

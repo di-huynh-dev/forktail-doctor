@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    sync::Arc,
+};
 
 use semver::Version;
 use serde_json::Value;
@@ -30,7 +33,7 @@ pub struct YarnLock {
 pub(crate) struct Package {
     pub version: String,
     pub dependency_use: DependencyUse,
-    pub brought_in_by: Option<String>,
+    pub brought_in_by: Option<Arc<str>>,
 }
 
 #[derive(Default)]
@@ -42,7 +45,7 @@ struct Entry {
 
 #[derive(Default)]
 struct Reached {
-    roots: HashMap<usize, String>,
+    roots: HashMap<usize, Arc<str>>,
     has_gap: bool,
 }
 
@@ -165,10 +168,10 @@ impl Graph<'_> {
 
     fn reach(&self, direct: Vec<(String, String)>) -> Reached {
         let mut reached = Reached::default();
-        let mut queue = VecDeque::new();
+        let mut queue = VecDeque::<(usize, Arc<str>)>::new();
         for (name, range) in direct {
             match self.find(&name, &range) {
-                Some(index) => queue.push_back((index, name)),
+                Some(index) => queue.push_back((index, Arc::from(name))),
                 None => reached.has_gap = true,
             }
         }
@@ -361,7 +364,13 @@ mod tests {
     fn uses(lock: &YarnLock, name: &str) -> Vec<(String, DependencyUse, Option<String>)> {
         lock.installed(name)
             .into_iter()
-            .map(|p| (p.version.clone(), p.dependency_use, p.brought_in_by.clone()))
+            .map(|p| {
+                (
+                    p.version.clone(),
+                    p.dependency_use,
+                    p.brought_in_by.as_deref().map(String::from),
+                )
+            })
             .collect()
     }
 
@@ -420,6 +429,14 @@ mod tests {
         let versions = |name| lock.installed(name).len();
         assert_eq!((versions("old"), versions("@acme/left")), (1, 2));
         assert_eq!(lock.unchecked(), 2);
+    }
+
+    #[test]
+    fn packages_share_the_name_of_what_brought_them_in() {
+        let lock = "app@1:\n  version \"1.0.0\"\n  dependencies:\n    left \"1\"\n    right \"1\"\n\nleft@1:\n  version \"1.0.0\"\n\nright@1:\n  version \"1.0.0\"\n";
+        let lock = lock_text(lock, r#"{"dependencies": {"app": "1"}}"#).unwrap();
+        let root = |name| lock.installed(name)[0].brought_in_by.clone().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&root("left"), &root("right")));
     }
 
     #[test]

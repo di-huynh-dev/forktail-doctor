@@ -136,10 +136,10 @@ fn a_yarn_report_with_its_lockfile_separates_runtime_from_development() {
     ]
     .join("\n");
     let run = &desk.import("yarn-audit", &report, &["--lockfile", &desk.lock()])["runs"][0];
-    assert_eq!(run["status"], "complete");
+    assert_eq!(run["status"], "partial");
     assert_eq!(run["counts"]["high"], 2);
     assert_eq!(run["coverage"]["checked"], 4);
-    assert_eq!(run["coverage"]["skipped"], 0);
+    assert_eq!(run["coverage"]["skipped"], Value::Null);
     let left = ["1.4.0", "development", "@acme/tool"].map(String::from);
     let right = ["2.0.0", "runtime", "web"].map(String::from);
     assert_eq!(desk.findings(&[]), [left.clone(), right.clone()]);
@@ -220,7 +220,7 @@ fn a_partial_yarn_audit_stays_partial() {
     assert_eq!(run["status"], "partial");
     assert_eq!(run["coverage"]["checked"], 3);
     assert_eq!(run["coverage"]["skipped"], 1);
-    assert!(run["coverage"]["reasons"].to_string().contains("--groups"));
+    assert!(run["coverage"]["reasons"].to_string().contains("3 of 4"));
 }
 
 #[test]

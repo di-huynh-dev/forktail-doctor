@@ -64,7 +64,9 @@ With `--lockfile`, Doctor reads `yarn.lock` and the `package.json` next to it, o
 
 - The installed version, and the direct dependency that brings the package in. There may be more than one, and Doctor shows the nearest
 - Whether a package is used at runtime or for development only. A package that both need counts as runtime. Yarn's own `dev` field is ignored, because it is always false
-- Packages that `yarn audit` skipped, such as those left out by `--groups` or installed under an alias. The evidence then stays partial
+- Packages that `yarn audit` cannot check, such as those installed under an alias, and totals that are too small for the lockfile. The evidence then stays partial
+
+Yarn counts a package once for every place it is installed, so its total can hide a package that was left out. Doctor therefore never calls a Yarn report complete by itself. Add `--confirm-complete` if you know that the audit covered everything
 
 "Runtime" means that a package is reached from `dependencies`. It does not prove that your code runs the affected part. Development packages still count in the gate, because they run on developer and build machines. With Yarn workspaces, when a runtime dependency is missing from the lockfile, or when the lockfile has packages that the `package.json` does not explain, the use stays unknown instead of development only. In a workspace project, use the `package.json` at the root. If you pass the one of a single workspace, Doctor cannot always notice.
 
@@ -100,7 +102,9 @@ Each part is a category and a scope name. Import reports with the same name in `
 
 Without a declaration, Doctor shows `Coverage: Unknown`. The decision and exit code then follow the policy alone, so a pass covers only the reports listed and not the whole project.
 
-An excluded part needs a reason, stays visible, and never replaces a category that the policy requires. Earlier declarations are kept, and a passport uses the one its evaluation was made with. The gate shows only the parts its policy looks at, and marks the others as not evaluated.
+`Coverage: Complete` needs a finished, current check of every declared part, and at least one declared part for each category the policy requires. With `--enforce` the checks must also be verified.
+
+An excluded part needs a reason, stays visible, and never replaces a category that the policy requires. Earlier declarations are kept, and a passport uses the one its evaluation was made with. If there was none, the current one can add gaps, but the coverage stays unknown. The gate shows only the parts its policy looks at, and marks the others as not evaluated.
 
 Every violation, gap and note comes with a next step, in text and as `next_action` in JSON.
 

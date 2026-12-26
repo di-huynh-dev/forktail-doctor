@@ -531,17 +531,32 @@ pub fn describe_scope(decision: &GateReport) -> String {
     else {
         return SCOPE_UNKNOWN.into();
     };
+    if found.declared_later {
+        return "Coverage: Unknown. The expected scope was declared after this evaluation".into();
+    }
     let totals: Vec<_> = found
         .totals
         .iter()
-        .filter(|(_, total)| total.expected > 0)
         .map(|(category, total)| {
-            format!(
+            if total.expected == 0 {
+                return format!("{} {} excluded", name(category), total.excluded);
+            }
+            let mut line = format!(
                 "{} {} of {} checked",
                 name(category),
                 total.completed,
                 total.expected
-            )
+            );
+            let doubtful = total.completed.saturating_sub(total.usable);
+            for (count, what) in [
+                (doubtful, "old or not verified"),
+                (total.excluded, "excluded"),
+            ] {
+                if count > 0 {
+                    let _ = write!(line, " ({count} {what})");
+                }
+            }
+            line
         })
         .collect();
     match found.coverage {

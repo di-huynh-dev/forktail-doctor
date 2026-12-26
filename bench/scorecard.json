@@ -29,6 +29,12 @@
       "numerator": 0,
       "state": "unmeasured",
       "value": null
+    },
+    "unknown": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
     }
   },
   "coverage_accounting": {
@@ -39,8 +45,8 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 9,
-      "numerator": 9,
+      "denominator": 10,
+      "numerator": 10,
       "state": "measured",
       "value": 1.0
     },
@@ -57,8 +63,14 @@
       "value": null
     },
     "source_security": {
-      "denominator": 4,
-      "numerator": 4,
+      "denominator": 3,
+      "numerator": 3,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 1,
+      "numerator": 1,
       "state": "measured",
       "value": 1.0
     }
@@ -71,26 +83,32 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 9,
-      "numerator": 9,
+      "denominator": 18,
+      "numerator": 18,
       "state": "measured",
       "value": 1.0
     },
     "infrastructure": {
-      "denominator": 0,
-      "numerator": 0,
-      "state": "unmeasured",
-      "value": null
+      "denominator": 1,
+      "numerator": 1,
+      "state": "measured",
+      "value": 1.0
     },
     "secrets": {
-      "denominator": 0,
-      "numerator": 0,
-      "state": "unmeasured",
-      "value": null
+      "denominator": 1,
+      "numerator": 1,
+      "state": "measured",
+      "value": 1.0
     },
     "source_security": {
-      "denominator": 9,
-      "numerator": 9,
+      "denominator": 5,
+      "numerator": 5,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 3,
+      "numerator": 3,
       "state": "measured",
       "value": 1.0
     }
@@ -104,8 +122,8 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 16,
-      "numerator": 16,
+      "denominator": 17,
+      "numerator": 17,
       "state": "measured",
       "value": 1.0
     },
@@ -122,8 +140,14 @@
       "value": null
     },
     "source_security": {
-      "denominator": 7,
-      "numerator": 7,
+      "denominator": 5,
+      "numerator": 5,
+      "state": "measured",
+      "value": 1.0
+    },
+    "unknown": {
+      "denominator": 2,
+      "numerator": 2,
       "state": "measured",
       "value": 1.0
     }

@@ -143,6 +143,13 @@ fn scenes() -> Vec<(&'static str, Value)> {
     let block = parsed(critical.gate());
     let diff = critical.json(&["diff", "--base", &base, "--head", &head, "--format", "json"]);
 
+    let scoped = Desk::new();
+    let words = "scope set --unit source-security=project --unit source-security=api";
+    let words = format!("{words} --exclude container=image --reason Unused --format json");
+    let scope = scoped.json(&words.split(' ').collect::<Vec<_>>());
+    scoped.import("Semgrep", &[]);
+    let gate_scope = parsed(scoped.gate());
+
     let quality = Desk::new();
     quality.import("ESLint", &[]);
     let inconclusive = parsed(quality.gate());
@@ -151,6 +158,8 @@ fn scenes() -> Vec<(&'static str, Value)> {
         ("import", import),
         ("findings", findings),
         ("gate-pass", pass),
+        ("scope", scope),
+        ("gate-scope", gate_scope),
         ("gate-block", block),
         ("gate-inconclusive", inconclusive),
         ("diff", diff),

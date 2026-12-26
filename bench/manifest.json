@@ -341,7 +341,24 @@
       }
     },
     {
-      "id": "coverage-yarn-complete",
+      "id": "coverage-yarn-silent",
+      "family": "yarn",
+      "scorecard": "coverage_accounting",
+      "domain": "dependencies",
+      "split": "open",
+      "kind": "incomplete",
+      "format": "yarn-audit",
+      "input": "yarn-empty.jsonl",
+      "options": [
+        "--lockfile",
+        "yarn.lock"
+      ],
+      "expected": {
+        "status": "partial"
+      }
+    },
+    {
+      "id": "coverage-yarn-stated",
       "family": "yarn",
       "scorecard": "coverage_accounting",
       "domain": "dependencies",
@@ -351,7 +368,8 @@
       "input": "yarn-empty.jsonl",
       "options": [
         "--lockfile",
-        "yarn.lock"
+        "yarn.lock",
+        "--confirm-complete"
       ],
       "expected": {
         "status": "complete"
@@ -372,14 +390,14 @@
       }
     },
     {
-      "id": "coverage-yarn-groups",
+      "id": "coverage-yarn-fewer",
       "family": "yarn",
       "scorecard": "coverage_accounting",
       "domain": "dependencies",
       "split": "open",
       "kind": "incomplete",
       "format": "yarn-audit",
-      "input": "yarn-groups.jsonl",
+      "input": "yarn-fewer.jsonl",
       "options": [
         "--lockfile",
         "yarn.lock"
@@ -406,7 +424,7 @@
       "id": "import-sarif-mixed",
       "family": "sarif",
       "scorecard": "import_fidelity",
-      "domain": "source_security",
+      "domain": "unknown",
       "split": "open",
       "kind": "positive",
       "format": "sarif",
@@ -463,7 +481,7 @@
       "id": "coverage-sarif-mixed",
       "family": "sarif",
       "scorecard": "coverage_accounting",
-      "domain": "source_security",
+      "domain": "unknown",
       "split": "open",
       "kind": "benign",
       "format": "sarif",
