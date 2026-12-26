@@ -159,7 +159,7 @@ fn score(cases: &[Value]) -> Value {
             "state": if is_measured { "measured" } else { "unmeasured" },
             "numerator": won,
             "denominator": of,
-            "value": is_measured.then(|| won as f64 / of as f64),
+            "value": is_measured.then_some(won as f64 / of as f64),
         });
     }
     scorecard
