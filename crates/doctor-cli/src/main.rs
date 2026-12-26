@@ -21,10 +21,12 @@ Usage: forktail-doctor inspect [DIRECTORY]
        forktail-doctor --version
 
 inspect lists root manifests and checks for a .git marker. No security checks are run.
-The other commands review reports made by other tools. Nothing is sent over the network
+Inventory reads a local Yarn Classic lockfile. Nothing is sent over the network
 unless you allow it with monitor add-advisories.
 
 Reports
+  inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json]
+             Lists local dependencies without creating a security report
   import     --format sarif|cyclonedx|bun-audit|yarn-audit --input FILE [--scope NAME]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
@@ -105,6 +107,18 @@ struct Entry {
 }
 
 const COMMANDS: &[Entry] = &[
+    Entry {
+        name: "inventory",
+        run: evidence::inventory,
+        options: &[
+            "--project",
+            "--lockfile",
+            "--manifest",
+            "--scope",
+            "--format",
+        ],
+        switches: &[],
+    },
     Entry {
         name: "import",
         run: evidence::import,

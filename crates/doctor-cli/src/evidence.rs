@@ -85,6 +85,49 @@ fn read_lockfile(args: &Args) -> Result<Option<YarnLock>, Failure> {
         .map_err(|e| Failure::about("--lockfile", e))
 }
 
+pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
+    let json_output = wants_json(args, "--format")?;
+    let scope = doctor_core::model::scope_name(
+        args.text("--scope")?
+            .unwrap_or(doctor_core::import::DEFAULT_SCOPE),
+    )?;
+    let lock =
+        read_lockfile(args)?.ok_or_else(|| Failure::usage("--lockfile is required".into()))?;
+    let inventory = lock.inventory();
+    if json_output {
+        return Outcome::json(
+            &json!({"schema_version":SCHEMA_VERSION,"scope":scope,"inventory":inventory,"security_assessment":"not_performed"}),
+        );
+    }
+    let summary = &inventory.summary;
+    let mut text = format!(
+        "Yarn Classic inventory for {scope}\n{} components, {} with unresolved identity or context\nNo security assessment was performed.\n",
+        summary.components, summary.unresolved
+    );
+    if summary.workspace {
+        text.push_str("Workspace membership is unknown. Review individual workspace manifests.\n");
+    }
+    if summary.missing_edges {
+        text.push_str("Some dependencies lack exact lockfile entries. Check that the manifest and lockfile belong together.\n");
+    }
+    for item in &inventory.components {
+        let _ = writeln!(
+            text,
+            "  {} {}  {}  {}{}",
+            item.name.as_deref().unwrap_or("unknown"),
+            item.version.as_deref().unwrap_or("unknown"),
+            label(&item.dependency_use),
+            label(&item.relationship),
+            if item.unsupported {
+                "  unsupported"
+            } else {
+                ""
+            }
+        );
+    }
+    Ok(Outcome::text(text))
+}
+
 pub fn import(args: &Args) -> Result<Outcome, Failure> {
     let as_json = wants_json(args, "--output")?;
     let wanted = args.required("--format")?;
