@@ -7,6 +7,7 @@ use crate::{
     model::{Category, Completeness, Revision, RunId, RunStatus},
 };
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]

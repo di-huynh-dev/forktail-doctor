@@ -80,6 +80,7 @@ pub fn check_units(units: &[ExpectedUnit]) -> Result<()> {
     Ok(())
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -93,6 +94,7 @@ pub enum UnitState {
     NotEvaluated,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -102,6 +104,7 @@ pub enum Freshness {
     Unknown,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -111,6 +114,7 @@ pub enum ScopeCoverage {
     Complete,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitResult {
     pub category: Category,
@@ -129,6 +133,7 @@ pub struct UnitResult {
     pub note: Option<SafeText>,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitTotals {
     pub expected: u64,
@@ -138,6 +143,7 @@ pub struct UnitTotals {
     pub excluded: u64,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessment {
     pub scope: Option<ScopeId>,

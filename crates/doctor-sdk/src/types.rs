@@ -1,0 +1,162 @@
+use std::collections::BTreeMap;
+
+use doctor_core::{
+    assessment::{Assessment, Freshness},
+    evidence::Counts,
+    model::{AdvisoryData, Category, DependencyUse, Disposition, FindingId, Origin, Severity},
+    plan::Step,
+    policy::Policy,
+    review::{Change, Reason, Verdict},
+    scan::ScanState,
+};
+use jiff::Timestamp;
+use serde::Serialize;
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct ProjectList {
+    pub schema_version: u64,
+    pub projects: Vec<ProjectSummary>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct ProjectSummary {
+    pub id: String,
+    pub name: String,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub checked_at: Option<Timestamp>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub schema_version: u64,
+    pub project: Project,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub checked_at: Option<Timestamp>,
+    pub revision: Option<String>,
+    pub has_uncommitted_changes: Option<bool>,
+    // A null category has no evidence. The total counts open findings only.
+    pub summary: BTreeMap<String, Option<Counts>>,
+    pub set_aside: usize,
+    pub steps: Vec<Step>,
+    pub coverage: Vec<CoverageRow>,
+    pub assessment: Assessment,
+    pub coverage_policy: Policy,
+    pub gate: Option<Gate>,
+    pub history: Vec<Event>,
+    pub history_is_shortened: bool,
+    pub findings: Vec<FindingRow>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct Gate {
+    pub verdict: Verdict,
+    #[cfg_attr(feature = "bindings", ts(type = "string"))]
+    pub evaluated_at: Timestamp,
+    pub revision: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Default, Serialize)]
+pub struct Changes {
+    pub new: usize,
+    pub reopened: usize,
+    pub still_reported: usize,
+    pub resolved: usize,
+    pub no_longer_reported: usize,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct Event {
+    #[cfg_attr(feature = "bindings", ts(type = "string"))]
+    pub at: Timestamp,
+    pub is_scan: bool,
+    pub revision: Option<String>,
+    pub tools: Vec<String>,
+    pub gaps: Option<usize>,
+    pub changes: Option<Changes>,
+    pub reported: Counts,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageState {
+    Excluded,
+    NotEvaluated,
+    #[serde(untagged)]
+    Scan(ScanState),
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct CoverageRow {
+    pub category: Category,
+    pub tool: Option<String>,
+    pub scope: Option<String>,
+    pub state: CoverageState,
+    pub data: Option<AdvisoryData>,
+    pub data_freshness: Option<Freshness>,
+    pub data_gaps: Vec<Reason>,
+    pub next_actions: Vec<&'static str>,
+    pub detail: Option<String>,
+    pub checked: Option<u64>,
+    pub skipped: Option<u64>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub at: Option<Timestamp>,
+    pub is_old: bool,
+    pub origin: Option<Origin>,
+    pub scope_state: Option<CoverageState>,
+    pub scope_note: Option<String>,
+    pub scope_reasons: Vec<Reason>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingStatus {
+    IgnoredByTool,
+    #[serde(untagged)]
+    Decision(Disposition),
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct FindingRow {
+    pub id: FindingId,
+    pub category: Category,
+    pub tool: String,
+    pub scope: String,
+    pub severity: Severity,
+    pub reported_level: Option<String>,
+    pub rule: String,
+    pub title: String,
+    pub package: Option<String>,
+    pub installed: Option<String>,
+    pub affected: Option<String>,
+    pub fixes: Vec<String>,
+    pub advisories: Vec<String>,
+    #[serde(rename = "use")]
+    pub usage: DependencyUse,
+    pub brought_in_by: Option<String>,
+    pub place: Option<String>,
+    pub reference: Option<String>,
+    pub status: FindingStatus,
+    pub reason: Option<String>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub expires_at: Option<Timestamp>,
+    pub change: Option<Change>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub first_reported: Option<Timestamp>,
+}

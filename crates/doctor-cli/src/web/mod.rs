@@ -1,6 +1,3 @@
-mod live;
-mod report;
-
 use std::{
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
@@ -13,9 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doctor_core::{Error, identity::random_token, store::Store};
-use jiff::Timestamp;
-use serde_json::{Value, json};
+use doctor_core::identity::random_token;
+use forktail_doctor_sdk::{Doctor, Error};
+use serde_json::json;
 
 use crate::{
     args::Args,
@@ -31,7 +28,7 @@ const JSON: &str = "application/json; charset=utf-8";
 const HEADERS: &str = "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
 
 struct App {
-    store: Mutex<Store>,
+    store: Mutex<Doctor>,
     hosts: [String; 2],
     root: String,
 }
@@ -59,9 +56,12 @@ impl Answer {
         }
     }
 
-    fn of(result: doctor_core::Result<Value>) -> Self {
+    fn of<T: serde::Serialize>(result: doctor_core::Result<T>) -> Self {
         match result {
-            Ok(value) => Self::page(JSON, &value.to_string()),
+            Ok(value) => Self::page(
+                JSON,
+                &serde_json::to_string(&value).expect("serializable SDK response"),
+            ),
             Err(Error::NotFound(message)) => Self::refuse("404 Not Found", message),
             Err(error) => Self::refuse("500 Internal Server Error", &error.to_string()),
         }
@@ -105,16 +105,17 @@ impl App {
             "app.js" => Answer::page("text/javascript; charset=utf-8", include_str!("app.js")),
             "style.css" => Answer::page("text/css; charset=utf-8", include_str!("style.css")),
             _ => match page.strip_prefix("api/projects") {
-                Some("") => self.read(report::projects),
-                Some(rest) if rest.starts_with('/') => {
-                    self.read(|store| report::project(store, &rest[1..], Timestamp::now()))
-                }
+                Some("") => self.read(Doctor::projects),
+                Some(rest) if rest.starts_with('/') => self.read(|store| store.report(&rest[1..])),
                 _ => Answer::refuse("404 Not Found", "There is no such page"),
             },
         }
     }
 
-    fn read(&self, work: impl FnOnce(&Store) -> doctor_core::Result<Value>) -> Answer {
+    fn read<T: serde::Serialize>(
+        &self,
+        work: impl FnOnce(&Doctor) -> doctor_core::Result<T>,
+    ) -> Answer {
         match self.store.lock() {
             Ok(store) => Answer::of(work(&store)),
             Err(_) => Answer::refuse(
@@ -164,14 +165,18 @@ fn read_request(stream: &mut TcpStream) -> io::Result<Option<String>> {
     }
 }
 
-fn preselected(args: &Args, store: &Store) -> Result<String, Failure> {
+fn preselected(args: &Args, store: &Doctor) -> Result<String, Failure> {
     let stated = args.path("--project")?;
     let folder = stated.as_deref().unwrap_or(Path::new("."));
-    let project = Store::describe_project(folder)
+    let project = Doctor::project_id(folder)
         .map_err(|error| Failure::about(&folder.to_string_lossy(), error))?;
-    let is_known = store.projects()?.iter().any(|known| known.id == project.id);
+    let is_known = store
+        .projects()?
+        .projects
+        .iter()
+        .any(|known| known.id == project);
     Ok(if is_known || stated.is_some() {
-        format!("#overview?project={}", project.id.as_str())
+        format!("#overview?project={}", project)
     } else {
         String::new()
     })
@@ -181,7 +186,7 @@ pub fn web(args: &Args) -> Result<Outcome, Failure> {
     let port: u16 = args
         .parsed("--port", "a number from 0 to 65535")?
         .unwrap_or(0);
-    let store = Store::open(&data_dir(args)?)?;
+    let store = Doctor::open(data_dir(args)?)?;
     let place = preselected(args, &store)?;
     let failed = |error: io::Error| Failure::from(Error::Io(error.kind()));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))

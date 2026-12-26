@@ -1,21 +1,22 @@
+use crate::{CoverageRow, CoverageState, Gate};
+use doctor_core::scan::ScanState;
 use doctor_core::{
     Result,
     assessment::{Assessment, CoverageInput, UnitState, assess},
     evidence::Evidence,
-    model::{Category, ProjectId, Revision},
+    model::{ProjectId, Revision},
     policy::{Policy, PolicyRecord},
     review::{Reason, next_action},
     scan::ScanRecord,
     store::Store,
 };
 use jiff::Timestamp;
-use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub(super) struct Live {
     pub assessment: Assessment,
     pub policy: Policy,
-    pub gate: Option<Value>,
+    pub gate: Option<Gate>,
 }
 
 impl Live {
@@ -71,12 +72,10 @@ impl Live {
             now,
         };
         let assessment = assess(scope.as_ref(), &input, &policy);
-        let gate = last.map(|g| {
-            json!({
-                "verdict": g.verdict,
-                "evaluated_at": g.evaluated_at,
-                "revision": g.expected_revision
-            })
+        let gate = last.map(|g| Gate {
+            verdict: g.verdict,
+            evaluated_at: g.evaluated_at,
+            revision: g.expected_revision,
         });
         Ok(Self {
             assessment,
@@ -85,63 +84,49 @@ impl Live {
         })
     }
 
-    pub fn add_declared_parts(&self, rows: &mut Vec<(Category, Value)>) {
+    pub fn add_declared_parts(&self, rows: &mut Vec<CoverageRow>) {
         for unit in &self.assessment.units {
             let scope = unit.scope.as_str();
-            let same = |(category, row): &(Category, Value)| {
-                *category == unit.category && row["scope"] == scope
+            let same = |row: &CoverageRow| {
+                row.category == unit.category && row.scope.as_deref() == Some(scope)
             };
+            let note = unit.note.as_ref().map(ToString::to_string);
             match unit.state {
                 UnitState::Excluded | UnitState::NotEvaluated => {
-                    let excluded = unit.state == UnitState::Excluded;
-                    let state = if excluded {
-                        "excluded"
+                    let state = if unit.state == UnitState::Excluded {
+                        CoverageState::Excluded
                     } else {
-                        "not_evaluated"
+                        CoverageState::NotEvaluated
                     };
-                    let note = unit
-                        .note
-                        .as_ref()
-                        .map_or("Outside this policy", |n| n.as_str());
+                    let note = note.unwrap_or_else(|| "Outside this policy".into());
                     if rows.iter().any(same) {
-                        for (_, row) in rows.iter_mut().filter(|row| same(row)) {
-                            row["scope_state"] = json!(state);
-                            row["scope_note"] = json!(note);
+                        for row in rows.iter_mut().filter(|r| same(r)) {
+                            row.scope_state = Some(state);
+                            row.scope_note = Some(note.clone());
                         }
                     } else {
-                        rows.push((
-                            unit.category,
-                            json!({
-                                "category": unit.category,
-                                "scope": scope,
-                                "state": state,
-                                "detail": note
-                            }),
-                        ));
+                        let mut row = CoverageRow::missing(unit.category, Some(scope), &note);
+                        row.state = state;
+                        rows.push(row);
                     }
                 }
                 UnitState::Missing if !rows.iter().any(same) => {
-                    rows.push((
+                    rows.push(CoverageRow::missing(
                         unit.category,
-                        json!({
-                            "category": unit.category,
-                            "scope": scope,
-                            "state": "not_scanned",
-                            "detail": next_action(Reason::ExpectedUnitMissing)
-                        }),
+                        Some(scope),
+                        next_action(Reason::ExpectedUnitMissing),
                     ));
                 }
-                _ => {
-                    for (_, row) in rows.iter_mut().filter(|row| same(row)) {
-                        if unit.state != UnitState::Completed || !unit.reasons.is_empty() {
-                            if row["state"] == "checked" {
-                                row["state"] = json!("incomplete");
-                            }
-                            row["scope_reasons"] = json!(unit.reasons);
-                            row["scope_note"] = json!(unit.note.as_ref().map(|n| n.as_str()));
+                _ if unit.state != UnitState::Completed || !unit.reasons.is_empty() => {
+                    for row in rows.iter_mut().filter(|r| same(r)) {
+                        if row.state == CoverageState::Scan(ScanState::Checked) {
+                            row.state = CoverageState::Scan(ScanState::Incomplete);
                         }
+                        row.scope_reasons = unit.reasons.clone();
+                        row.scope_note = note.clone();
                     }
                 }
+                _ => {}
             }
         }
     }

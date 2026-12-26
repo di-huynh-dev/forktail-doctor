@@ -218,6 +218,9 @@ fn the_page_shows_the_latest_results_with_their_history() {
     let server = desk.serve();
     let report = server.report();
     assert_eq!(report["project"]["name"], "app");
+    let sdk = forktail_doctor_sdk::Doctor::open(desk.path("data")).unwrap();
+    let direct = sdk.report_for_path(desk.path("app")).unwrap();
+    assert_eq!(serde_json::to_value(direct).unwrap(), report);
     assert!(!report.to_string().contains(desk.0.path().to_str().unwrap()));
     assert_eq!(report["summary"]["source_security"]["critical"], 1);
     assert_eq!(report["summary"]["dependencies"], Value::Null);

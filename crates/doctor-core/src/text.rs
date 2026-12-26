@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_TEXT_BYTES: usize = 8192;
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredText")]
 pub struct SafeText {

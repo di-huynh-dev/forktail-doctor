@@ -1,11 +1,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::live::Live;
+use crate::{
+    Changes, CoverageRow, CoverageState, Event, FindingRow, FindingStatus, Project, ProjectList,
+    ProjectSummary, Report,
+};
 use doctor_core::{
     Error, Result,
     context::ProjectContext,
     evidence::{Counts, Evidence},
-    model::{Category, Decision, Disposition, Finding, FindingId, Origin, Revision, RunId},
+    model::{Category, Decision, Disposition, Finding, FindingId, Origin, RunId},
     plan::plan,
     policy::SECURITY_CATEGORIES,
     review::{Change, diff, open_findings},
@@ -14,21 +18,8 @@ use doctor_core::{
     store::Store,
 };
 use jiff::Timestamp;
-use serde::Serialize;
-use serde_json::{Value, json};
-
-use crate::scan::count;
 
 const MAX_RUNS: usize = 300;
-
-#[derive(Default, Serialize)]
-struct Changes {
-    new: usize,
-    reopened: usize,
-    still_reported: usize,
-    resolved: usize,
-    no_longer_reported: usize,
-}
 
 #[derive(Default)]
 struct Moment<'a> {
@@ -38,12 +29,12 @@ struct Moment<'a> {
 
 #[derive(Default)]
 struct Past {
-    events: Vec<Value>,
+    events: Vec<Event>,
     changes: HashMap<(RunId, FindingId), Change>,
     first_reported: HashMap<String, Timestamp>,
 }
 
-pub fn projects(store: &Store) -> Result<Value> {
+pub fn projects(store: &Store) -> Result<ProjectList> {
     let mut projects = Vec::new();
     for project in store.projects()? {
         let runs = store.history(&project.id)?;
@@ -57,9 +48,16 @@ pub fn projects(store: &Store) -> Result<Value> {
     projects.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
     let projects: Vec<_> = projects
         .into_iter()
-        .map(|(at, project)| json!({"id": project.id, "name": project.name.as_str(), "checked_at": at}))
+        .map(|(checked_at, project)| ProjectSummary {
+            id: project.id.as_str().into(),
+            name: project.name.to_string(),
+            checked_at,
+        })
         .collect();
-    Ok(json!({"schema_version": SCHEMA_VERSION, "projects": projects}))
+    Ok(ProjectList {
+        schema_version: SCHEMA_VERSION,
+        projects,
+    })
 }
 
 fn slot(evidence: &Evidence) -> (&str, &str) {
@@ -128,7 +126,7 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
         let tools: Vec<_> = moment
             .runs
             .iter()
-            .map(|run| run.run().producer.name.as_str())
+            .map(|run| run.run().producer.name.to_string())
             .collect();
         let gaps = moment.scan.map(|scan| {
             let is_gap = |check: &&ScanCheck| {
@@ -136,16 +134,19 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
             };
             scan.checks.iter().filter(is_gap).count()
         });
-        past.events.push(json!({
-            "at": at,
-            "is_scan": moment.scan.is_some()
-                || moment.runs.iter().any(|run| run.run().origin == Origin::Provider),
-            "revision": revision.map(Revision::id),
-            "tools": tools,
-            "gaps": gaps,
-            "changes": changes,
-            "reported": count(latest.values().flat_map(|run| run.findings())),
-        }));
+        past.events.push(Event {
+            at,
+            is_scan: moment.scan.is_some()
+                || moment
+                    .runs
+                    .iter()
+                    .any(|run| run.run().origin == Origin::Provider),
+            revision: revision.map(|r| r.id().into()),
+            tools,
+            gaps,
+            changes,
+            reported: Counts::from_findings(latest.values().flat_map(|run| run.findings())),
+        });
     }
     past.events.reverse();
     past
@@ -158,7 +159,7 @@ fn row(
     now: Timestamp,
     evidence: Option<&Evidence>,
     live: &Live,
-) -> Value {
+) -> CoverageRow {
     let run = evidence.map(Evidence::run);
     let data = run.and_then(|r| r.data.as_ref());
     let age =
@@ -173,22 +174,53 @@ fn row(
     } else {
         check.state
     };
-    json!({
-        "category": check.category,
-        "tool": check.tool,
-        "scope": check.scope,
-        "state": state,
-        "data":data,
-        "data_freshness":age,
-        "data_gaps":gaps,
-        "next_actions":gaps.iter().copied().map(doctor_core::review::next_action).collect::<Vec<_>>(),
-        "detail": check.detail,
-        "checked": check.checked,
-        "skipped": check.skipped,
-        "at": at,
-        "is_old": now.duration_since(at) > live.policy.max_age(),
-        "origin": origin,
-    })
+    CoverageRow {
+        category: check.category,
+        tool: check.tool.clone(),
+        scope: Some(check.scope.clone()),
+        state: CoverageState::Scan(state),
+        data: data.cloned(),
+        data_freshness: age,
+        next_actions: gaps
+            .iter()
+            .copied()
+            .map(doctor_core::review::next_action)
+            .collect(),
+        data_gaps: gaps,
+        detail: check.detail.clone(),
+        checked: check.checked,
+        skipped: check.skipped,
+        at: Some(at),
+        is_old: now.duration_since(at) > live.policy.max_age(),
+        origin: Some(origin),
+        scope_state: None,
+        scope_note: None,
+        scope_reasons: Vec::new(),
+    }
+}
+
+impl CoverageRow {
+    pub(super) fn missing(category: Category, scope: Option<&str>, detail: &str) -> Self {
+        Self {
+            category,
+            scope: scope.map(str::to_owned),
+            state: CoverageState::Scan(ScanState::NotScanned),
+            detail: Some(detail.into()),
+            tool: None,
+            data: None,
+            data_freshness: None,
+            data_gaps: Vec::new(),
+            next_actions: Vec::new(),
+            checked: None,
+            skipped: None,
+            at: None,
+            is_old: false,
+            origin: None,
+            scope_state: None,
+            scope_note: None,
+            scope_reasons: Vec::new(),
+        }
+    }
 }
 
 fn check_of(run: &Evidence) -> Option<ScanCheck> {
@@ -217,7 +249,7 @@ fn coverage(
     scan: Option<&ScanRecord>,
     now: Timestamp,
     live: &Live,
-) -> Vec<Value> {
+) -> Vec<CoverageRow> {
     let mut rows = Vec::new();
     let mut listed = HashSet::new();
     for (scan, check) in scan
@@ -231,49 +263,37 @@ fn coverage(
                 Category::Container | Category::Infrastructure
             );
         if !(is_unsupported && runs.iter().any(|run| is_about(run, check.category))) {
-            rows.push((
-                check.category,
-                row(
-                    check,
-                    scan.scanned_at,
-                    Origin::Provider,
-                    now,
-                    check
-                        .run_id
-                        .as_ref()
-                        .and_then(|id| runs.iter().find(|r| &r.run().id == id)),
-                    live,
-                ),
+            rows.push(row(
+                check,
+                scan.scanned_at,
+                Origin::Provider,
+                now,
+                check
+                    .run_id
+                    .as_ref()
+                    .and_then(|id| runs.iter().find(|r| &r.run().id == id)),
+                live,
             ));
         }
     }
     for run in runs.iter().filter(|run| !listed.contains(&run.run().id)) {
         if let Some(check) = check_of(run) {
             let at = run.run().ordered_at();
-            rows.push((
-                check.category,
-                row(&check, at, run.run().origin, now, Some(run), live),
-            ));
+            rows.push(row(&check, at, run.run().origin, now, Some(run), live));
         }
     }
     live.add_declared_parts(&mut rows);
     for category in SECURITY_CATEGORIES {
-        if rows.iter().any(|(known, _)| *known == category) {
-            continue;
+        if !rows.iter().any(|row| row.category == category) {
+            rows.push(CoverageRow::missing(
+                category,
+                None,
+                "There is no report for this area",
+            ));
         }
-        rows.push((
-            category,
-            json!({
-                "category": category,
-                "tool": null,
-                "scope": null,
-                "state": ScanState::NotScanned,
-                "detail": "There is no report for this area",
-            }),
-        ));
     }
-    rows.sort_by_key(|(category, _)| place(*category));
-    rows.into_iter().map(|(_, row)| row).collect()
+    rows.sort_by_key(|row| place(row.category));
+    rows
 }
 
 fn place(category: Category) -> usize {
@@ -291,15 +311,15 @@ fn place(category: Category) -> usize {
     .unwrap_or(usize::MAX)
 }
 
-fn status(finding: &Finding, is_open: bool, decision: Option<&Decision>) -> Value {
-    match decision.map(|decision| decision.disposition) {
-        _ if !is_open && finding.suppressed_by_tool => json!("ignored_by_tool"),
-        Some(disposition @ (Disposition::Acknowledged | Disposition::VerifiedFixed)) => {
-            json!(disposition)
-        }
-        Some(disposition) if !is_open => json!(disposition),
-        _ => json!(Disposition::Open),
+fn status(finding: &Finding, is_open: bool, decision: Option<&Decision>) -> FindingStatus {
+    if !is_open && finding.suppressed_by_tool {
+        return FindingStatus::IgnoredByTool;
     }
+    FindingStatus::Decision(match decision.map(|decision| decision.disposition) {
+        Some(disposition @ (Disposition::Acknowledged | Disposition::VerifiedFixed)) => disposition,
+        Some(disposition) if !is_open => disposition,
+        _ => Disposition::Open,
+    })
 }
 
 fn describe(
@@ -308,7 +328,7 @@ fn describe(
     past: &Past,
     decision: Option<&Decision>,
     is_open: bool,
-) -> Value {
+) -> FindingRow {
     let change = past
         .changes
         .get(&(run.run().id.clone(), finding.id.clone()));
@@ -317,33 +337,40 @@ fn describe(
         let name = name.strip_prefix("pkg:npm/").unwrap_or(name);
         name.replacen("%40", "@", 1)
     });
-    json!({
-        "id": finding.id,
-        "category": finding.category,
-        "tool": run.run().producer.name.as_str(),
-        "scope": run.run().scope.as_str(),
-        "severity": finding.severity,
-        "reported_level": finding.original_severity.as_ref().map(|level| level.as_str()),
-        "rule": finding.rule_id.as_str(),
-        "title": finding.title.as_str(),
-        "package": component,
-        "installed": finding.installed_version.as_ref().map(|version| version.as_str()),
-        "affected": finding.affected_range.as_ref().map(|range| range.as_str()),
-        "fixes": finding.reported_fixes.iter().map(|fix| fix.as_str()).collect::<Vec<_>>(),
-        "advisories": finding.advisories.iter().map(|id| id.as_str()).collect::<Vec<_>>(),
-        "use": finding.dependency_use,
-        "brought_in_by": finding.brought_in_by.as_ref().map(|root| root.as_str()),
-        "place": finding.location.as_ref().map(|location| match location.line {
-            Some(line) => format!("{}:{line}", location.path.as_str()),
-            None => location.path.as_str().to_string(),
-        }),
-        "reference": finding.reference.as_ref().map(|url| url.as_str()),
-        "status": status(finding, is_open, decision),
-        "reason": decision.map(|decision| decision.rationale.as_str()),
-        "expires_at": decision.and_then(|decision| decision.expires_at),
-        "change": change,
-        "first_reported": past.first_reported.get(&finding.key.value),
-    })
+    FindingRow {
+        id: finding.id.clone(),
+        category: finding.category,
+        tool: run.run().producer.name.to_string(),
+        scope: run.run().scope.to_string(),
+        severity: finding.severity,
+        reported_level: finding.original_severity.as_ref().map(ToString::to_string),
+        rule: finding.rule_id.to_string(),
+        title: finding.title.to_string(),
+        package: component,
+        installed: finding.installed_version.as_ref().map(ToString::to_string),
+        affected: finding.affected_range.as_ref().map(ToString::to_string),
+        fixes: finding
+            .reported_fixes
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+        advisories: finding.advisories.iter().map(ToString::to_string).collect(),
+        usage: finding.dependency_use,
+        brought_in_by: finding.brought_in_by.as_ref().map(ToString::to_string),
+        place: finding
+            .location
+            .as_ref()
+            .map(|location| match location.line {
+                Some(line) => format!("{}:{line}", location.path.as_str()),
+                None => location.path.as_str().to_string(),
+            }),
+        reference: finding.reference.as_ref().map(|url| url.as_str().into()),
+        status: status(finding, is_open, decision),
+        reason: decision.map(|decision| decision.rationale.to_string()),
+        expires_at: decision.and_then(|decision| decision.expires_at),
+        change: change.copied(),
+        first_reported: past.first_reported.get(&finding.key.value).copied(),
+    }
 }
 
 fn context_of(latest: &[Evidence], scans: &[ScanRecord]) -> ProjectContext {
@@ -364,7 +391,7 @@ fn context_of(latest: &[Evidence], scans: &[ScanRecord]) -> ProjectContext {
     context
 }
 
-pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
+pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
     let project = store
         .projects()?
         .into_iter()
@@ -421,28 +448,42 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Value> {
         .map(|category| {
             let is_known = latest.iter().any(|run| is_about(run, category));
             let of_category = open.iter().copied().filter(|f| f.category == category);
-            (category.name(), is_known.then(|| count(of_category)))
+            (
+                category.name().to_owned(),
+                is_known.then(|| Counts::from_findings(of_category)),
+            )
         })
         .collect();
-    summary.insert("total", Some(count(open.iter().copied())));
+    summary.insert(
+        "total".into(),
+        Some(Counts::from_findings(open.iter().copied())),
+    );
     let newest_run = history.first().map(|summary| summary.run.ordered_at());
     let newest_scan = scans.first();
     let live = Live::load(store, &project.id, &latest, newest_scan, now)?;
-    Ok(json!({
-        "schema_version": SCHEMA_VERSION,
-        "project": {"id": project.id, "name": project.name.as_str()},
-        "checked_at": newest_run.max(newest_scan.map(|scan| scan.scanned_at)),
-        "revision": newest_scan.and_then(|scan| scan.revision.as_ref()).map(Revision::id),
-        "has_uncommitted_changes": newest_scan.and_then(|scan| scan.has_changes),
-        "summary": summary,
-        "set_aside": findings.len() - open.len(),
-        "steps": plan(open.iter().copied(), &context_of(&latest, &scans)),
-        "coverage": coverage(&latest, newest_scan, now,&live),
-        "assessment":live.assessment,
-        "coverage_policy":live.policy,
-        "gate":live.gate,
-        "history": past.events,
-        "history_is_shortened": is_shortened,
-        "findings": findings.into_iter().map(|(_, _, finding)| finding).collect::<Vec<_>>(),
-    }))
+    Ok(Report {
+        schema_version: SCHEMA_VERSION,
+        project: Project {
+            id: project.id.as_str().into(),
+            name: project.name.to_string(),
+        },
+        checked_at: newest_run.max(newest_scan.map(|scan| scan.scanned_at)),
+        revision: newest_scan
+            .and_then(|scan| scan.revision.as_ref())
+            .map(|r| r.id().into()),
+        has_uncommitted_changes: newest_scan.and_then(|scan| scan.has_changes),
+        summary,
+        set_aside: findings.len() - open.len(),
+        steps: plan(open.iter().copied(), &context_of(&latest, &scans)),
+        coverage: coverage(&latest, newest_scan, now, &live),
+        assessment: live.assessment,
+        coverage_policy: live.policy,
+        gate: live.gate,
+        history: past.events,
+        history_is_shortened: is_shortened,
+        findings: findings
+            .into_iter()
+            .map(|(_, _, finding)| finding)
+            .collect(),
+    })
 }

@@ -1,0 +1,26 @@
+[package]
+name = "forktail-doctor-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+bindings = ["dep:ts-rs", "doctor-core/bindings"]
+
+[dependencies]
+doctor-core = { path = "../doctor-core" }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+ts-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[example]]
+name = "bindings"
+required-features = ["bindings"]

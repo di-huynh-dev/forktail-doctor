@@ -14,7 +14,7 @@ use doctor_core::{
     evidence::{Counts, Evidence},
     import::{DEFAULT_SCOPE, ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
-    model::{Category, DependencyUse, Finding, Origin, Revision, Severity},
+    model::{Category, DependencyUse, Origin, Revision, Severity},
     plan::{Step, StepKind, TargetSource, plan},
     review::{Change, diff, open_findings},
     scan::{ScanCheck as Check, ScanRecord, ScanState as State},
@@ -577,21 +577,6 @@ fn compare(
     changes
 }
 
-pub fn count<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
-    let mut counts = Counts::default();
-    for finding in findings {
-        *match finding.severity {
-            Severity::Critical => &mut counts.critical,
-            Severity::High => &mut counts.high,
-            Severity::Medium => &mut counts.medium,
-            Severity::Low => &mut counts.low,
-            Severity::Info => &mut counts.info,
-            _ => &mut counts.unknown,
-        } += 1;
-    }
-    counts
-}
-
 struct Report {
     revision: Option<Revision>,
     has_changes: Option<bool>,
@@ -958,14 +943,17 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
         .map(|category| {
             let is_known = results.runs.iter().any(|run| is_about(run, category));
             let of_category = open.iter().copied().filter(|f| f.category == category);
-            (category, is_known.then(|| count(of_category)))
+            (
+                category,
+                is_known.then(|| Counts::from_findings(of_category)),
+            )
         })
         .collect();
     let report = Report {
         revision: snapshot.revision.clone(),
         has_changes: snapshot.has_changes,
         summary,
-        total: count(open.iter().copied()),
+        total: Counts::from_findings(open.iter().copied()),
         steps: plan(open.iter().copied(), &project_context),
         checks,
         changes: SCANNED

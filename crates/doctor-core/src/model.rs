@@ -16,6 +16,7 @@ const MAX_ID_BYTES: usize = 128;
 
 macro_rules! string_ids {
     ($($name:ident),+ $(,)?) => {$(
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
         #[serde(try_from = "String")]
         pub struct $name(String);
@@ -66,6 +67,7 @@ fn is_valid_id(raw: &str) -> bool {
 
 macro_rules! record_enums {
     ($($name:ident { $($variant:ident),+ $(,)? })+) => {$(
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
         #[non_exhaustive]
@@ -89,6 +91,7 @@ record_enums! {
     DeploymentStatus { Pending, Succeeded, Failed, RolledBack }
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -101,6 +104,7 @@ pub enum DependencyUse {
     Unknown,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -176,11 +180,14 @@ pub struct Producer {
     pub version: Option<SafeText>,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdvisoryData {
     pub source: SafeText,
     pub revision: Option<SafeText>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
     pub published_at: Option<Timestamp>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
     pub acquired_at: Option<Timestamp>,
 }
 

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/doctor-core", "crates/doctor-cli"]
+members = ["crates/doctor-core", "crates/doctor-cli", "crates/doctor-sdk"]
 resolver = "3"
 
 [workspace.package]
@@ -11,3 +11,6 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[workspace.dependencies]
+ts-rs = { version = "12", features = ["no-serde-warnings"] }

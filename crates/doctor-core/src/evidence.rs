@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
-    model::{Category, Completeness, Component, Coverage, Finding, Run, RunStatus},
+    model::{Category, Completeness, Component, Coverage, Finding, Run, RunStatus, Severity},
     schema::SCHEMA_VERSION,
 };
 
@@ -29,6 +29,7 @@ pub enum Warning {
     TitlesHidden,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct Counts {
     pub critical: u64,
@@ -40,6 +41,21 @@ pub struct Counts {
 }
 
 impl Counts {
+    pub fn from_findings<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
+        let mut counts = Counts::default();
+        for finding in findings {
+            *match finding.severity {
+                Severity::Critical => &mut counts.critical,
+                Severity::High => &mut counts.high,
+                Severity::Medium => &mut counts.medium,
+                Severity::Low => &mut counts.low,
+                Severity::Info => &mut counts.info,
+                Severity::Unknown => &mut counts.unknown,
+            } += 1;
+        }
+        counts
+    }
+
     pub(crate) fn add(&mut self, other: Self) {
         self.critical += other.critical;
         self.high += other.high;
