@@ -5,6 +5,7 @@ pub mod advisory;
 pub mod assessment;
 mod bun_audit;
 mod cyclonedx;
+pub mod data_info;
 pub mod error;
 pub mod evidence;
 pub mod identity;
