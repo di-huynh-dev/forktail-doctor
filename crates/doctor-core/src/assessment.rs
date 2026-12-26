@@ -291,7 +291,11 @@ fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> U
         reasons: reasons
             .into_iter()
             .filter_map(|(applies, reason)| applies.then_some(reason))
-            .chain(crate::review::advisory_gap(run, input.now, policy))
+            .chain(
+                crate::review::dependency_gaps(run, input.now, policy)
+                    .into_iter()
+                    .flatten(),
+            )
             .collect(),
         runs,
         ..empty(

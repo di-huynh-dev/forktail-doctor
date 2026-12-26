@@ -548,10 +548,7 @@ pub fn describe_scope(decision: &GateReport) -> String {
                 total.expected
             );
             let doubtful = total.completed.saturating_sub(total.usable);
-            for (count, what) in [
-                (doubtful, "old or not verified"),
-                (total.excluded, "excluded"),
-            ] {
+            for (count, what) in [(doubtful, "not usable"), (total.excluded, "excluded")] {
                 if count > 0 {
                     let _ = write!(line, " ({count} {what})");
                 }

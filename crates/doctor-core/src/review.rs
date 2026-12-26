@@ -77,6 +77,7 @@ pub enum Reason {
     RequiredCategoryNotDeclared,
     AdvisoryDataStale,
     AdvisoryDataUnknown,
+    InventoryIncomplete,
 }
 
 pub fn next_action(code: Reason) -> &'static str {
@@ -126,6 +127,9 @@ pub fn next_action(code: Reason) -> &'static str {
         }
         Reason::ExpectedUnitIncomplete => {
             "Run the tool again for this scope until it finishes without gaps, then import the report"
+        }
+        Reason::InventoryIncomplete => {
+            "Review the manifest and lockfile for missing or unsupported dependencies, then import a report with a complete inventory"
         }
         Reason::AdvisoryDataStale => {
             "Obtain a new report based on current advisory data. Importing the old report again does not renew it"
@@ -553,8 +557,8 @@ fn evaluate(
                 Some(run.producer.name.to_string()),
             ));
         }
-        let data_gap = advisory_gap(run, input.now, policy);
-        if let Some(code) = data_gap {
+        let data_gaps = dependency_gaps(run, input.now, policy);
+        for code in data_gaps.into_iter().flatten() {
             gaps.push(run_reason(code, Some(&run.id), Some(run.scope.to_string())));
         }
         let is_trusted = !policy.enforced || provenance == Provenance::Verified;
@@ -573,7 +577,7 @@ fn evaluate(
                     .as_ref()
                     .map(|d| d.freshness(input.now, run.observed_at, policy.max_age())),
                 usable: is_trusted
-                    && data_gap.is_none()
+                    && data_gaps.iter().all(Option::is_none)
                     && problems.is_empty()
                     && row.completeness == Completeness::Complete,
             });
@@ -688,21 +692,25 @@ fn evaluate(
     }
 }
 
-pub(crate) fn advisory_gap(
+pub(crate) fn dependency_gaps(
     run: &crate::model::Run,
     now: Timestamp,
     policy: &Policy,
-) -> Option<Reason> {
+) -> [Option<Reason>; 2] {
     use crate::assessment::Freshness;
-    match run
-        .data
-        .as_ref()?
-        .freshness(now, run.observed_at, policy.max_age())
-    {
+    let Some(data) = &run.data else {
+        return [None, None];
+    };
+    let age = match data.freshness(now, run.observed_at, policy.max_age()) {
         Freshness::Current => None,
         Freshness::Unknown => Some(Reason::AdvisoryDataUnknown),
         Freshness::Stale => Some(Reason::AdvisoryDataStale),
-    }
+    };
+    let incomplete = run
+        .inventory
+        .as_ref()
+        .is_some_and(|i| i.components == 0 || i.unresolved > 0 || i.workspace || i.missing_edges);
+    [age, incomplete.then_some(Reason::InventoryIncomplete)]
 }
 
 fn evidence_problems(

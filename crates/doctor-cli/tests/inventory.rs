@@ -228,3 +228,31 @@ fn stale_data_cannot_hide_a_blocker() {
     );
     assert_eq!(gate["assessment"]["coverage"], "unknown");
 }
+
+#[test]
+fn a_report_total_cannot_resolve_an_incomplete_attached_inventory() {
+    let desk = Desk::new();
+    let path = describe(&desk, "v1", "2026-01-02T00:00:00Z");
+    let mut args = import_args(path.to_str().unwrap());
+    args[6] = "cases/yarn.lock";
+    desk.run(&args, 0);
+    let snapshot = desk.json(&["snapshot", "--format", "json"], 0);
+    let gate = desk.json(
+        &[
+            "gate",
+            "--snapshot",
+            snapshot["snapshot"]["id"].as_str().unwrap(),
+            "--policy",
+            "dependencies",
+            "--revision",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "--at",
+            "2026-01-02T11:00:00Z",
+            "--format",
+            "json",
+        ],
+        4,
+    );
+    assert_eq!(gate["checks"][0]["usable"], false);
+    assert_eq!(gate["gaps"][0]["code"], "INVENTORY_INCOMPLETE");
+}
