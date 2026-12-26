@@ -80,7 +80,7 @@ fn evaluate(case: &Value) -> Value {
         .iter()
         .map(|finding| {
             json!({"rule": finding["rule_id"]["text"], "severity": finding["severity"],
-                "place": place(finding), "version": finding["installed_version"]["text"]})
+                "place": place(finding), "version": finding["installed_version"]["text"], "category": finding["category"]})
         })
         .collect();
     findings.sort_by_key(Value::to_string);

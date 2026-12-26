@@ -17,19 +17,22 @@
             "rule": "shared-rule",
             "severity": "critical",
             "place": "src/a.ts:3",
-            "version": null
+            "version": null,
+            "category": "source_security"
           },
           {
             "rule": "shared-rule",
             "severity": "medium",
             "place": "src/b.ts:7",
-            "version": null
+            "version": null,
+            "category": "source_security"
           },
           {
             "rule": "no-score",
             "severity": "unknown",
             "place": "src/c.ts:1",
-            "version": null
+            "version": null,
+            "category": "source_security"
           }
         ]
       }
@@ -50,7 +53,8 @@
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "high",
             "place": "pkg:npm/left",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "category": "dependencies"
           }
         ]
       }
@@ -71,13 +75,15 @@
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "high",
             "place": "pkg:npm/left",
-            "version": null
+            "version": null,
+            "category": "dependencies"
           },
           {
             "rule": "GHSA-aaaa-bbbb-0002",
             "severity": "medium",
             "place": "pkg:npm/right",
-            "version": null
+            "version": null,
+            "category": "dependencies"
           }
         ]
       }
@@ -101,19 +107,22 @@
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "high",
             "place": "pkg:npm/left",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "category": "dependencies"
           },
           {
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "high",
             "place": "pkg:npm/left",
-            "version": "1.5.0"
+            "version": "1.5.0",
+            "category": "dependencies"
           },
           {
             "rule": "GHSA-aaaa-bbbb-0002",
             "severity": "medium",
             "place": "pkg:npm/right",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "category": "dependencies"
           }
         ]
       }
@@ -137,19 +146,22 @@
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "critical",
             "place": "pkg:npm/left",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "category": "dependencies"
           },
           {
             "rule": "GHSA-aaaa-bbbb-0001",
             "severity": "critical",
             "place": "pkg:npm/left",
-            "version": "1.5.0"
+            "version": "1.5.0",
+            "category": "dependencies"
           },
           {
             "rule": "GHSA-aaaa-bbbb-0002",
             "severity": "low",
             "place": "pkg:npm/right",
-            "version": "1.0.0"
+            "version": "1.0.0",
+            "category": "dependencies"
           }
         ]
       }
@@ -388,6 +400,77 @@
       "options": [],
       "expected": {
         "status": "refused"
+      }
+    },
+    {
+      "id": "import-sarif-mixed",
+      "family": "sarif",
+      "scorecard": "import_fidelity",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "positive",
+      "format": "sarif",
+      "input": "sarif-mixed.sarif",
+      "options": [],
+      "expected": {
+        "findings": [
+          {
+            "rule": "package",
+            "severity": "critical",
+            "place": "yarn.lock:3",
+            "version": null,
+            "category": "dependencies"
+          },
+          {
+            "rule": "package",
+            "severity": "medium",
+            "place": "api/yarn.lock:3",
+            "version": null,
+            "category": "dependencies"
+          },
+          {
+            "rule": "token",
+            "severity": "high",
+            "place": "config.ts:1",
+            "version": null,
+            "category": "secrets"
+          },
+          {
+            "rule": "open-port",
+            "severity": "medium",
+            "place": "main.tf:2",
+            "version": null,
+            "category": "infrastructure"
+          },
+          {
+            "rule": "untagged",
+            "severity": "medium",
+            "place": "a.ts:1",
+            "version": null,
+            "category": "unknown"
+          },
+          {
+            "rule": "two-kinds",
+            "severity": "medium",
+            "place": "b.ts:1",
+            "version": null,
+            "category": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "id": "coverage-sarif-mixed",
+      "family": "sarif",
+      "scorecard": "coverage_accounting",
+      "domain": "source_security",
+      "split": "open",
+      "kind": "benign",
+      "format": "sarif",
+      "input": "sarif-mixed.sarif",
+      "options": [],
+      "expected": {
+        "status": "complete"
       }
     }
   ]

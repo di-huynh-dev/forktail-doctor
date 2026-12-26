@@ -464,3 +464,19 @@ fn text_and_json_give_the_same_next_action() {
     let kept = &passport["projects"][0]["decision"]["gaps"][0];
     assert!(kept.get("next_action").is_none());
 }
+
+#[test]
+fn a_mixed_report_satisfies_no_category() {
+    let desk = Desk::new();
+    desk.declare(&["dependencies=web"], &[]);
+    desk.import(&Report {
+        tool: "acme-all",
+        ..WEB
+    });
+    let (code, report) = desk.gate(&["--policy", "dependencies"]);
+    assert_eq!(code, Some(4));
+    assert_eq!(
+        codes(&report),
+        ["REQUIRED_CATEGORY_MISSING", "EXPECTED_UNIT_MISSING"]
+    );
+}

@@ -306,6 +306,26 @@ fn artifact_uri<'a>(physical: &'a Value, run: &'a Value) -> Option<(&'a str, Opt
     Some((artifact["uri"].as_str()?, base))
 }
 
+fn category(result: &Value, rule: &Value, run: Category) -> Category {
+    if run != Category::Unknown {
+        return run;
+    }
+    let found: BTreeSet<_> = [result, rule]
+        .into_iter()
+        .flat_map(|source| items(&source["properties"]["tags"]))
+        .filter_map(|tag| match tag.as_str()? {
+            "vulnerability" => Some(Category::Dependencies),
+            "secret" => Some(Category::Secrets),
+            "misconfiguration" => Some(Category::Infrastructure),
+            _ => None,
+        })
+        .collect();
+    match found.into_iter().collect::<Vec<_>>()[..] {
+        [only] => only,
+        _ => Category::Unknown,
+    }
+}
+
 fn severity(result: &Value, rule: &Value) -> (Severity, String) {
     let score = [result, rule].into_iter().find_map(|source| {
         let value = &source["properties"]["security-severity"];
@@ -352,7 +372,7 @@ fn parse_result(
     let Rules {
         run,
         tool,
-        category,
+        category: run_category,
         ..
     } = *rules;
     let (rule_id, rule) = rules.find(result);
@@ -391,6 +411,7 @@ fn parse_result(
             KeyStrength::Strong
         },
     };
+    let category = category(result, rule, run_category);
     let mut finding = Finding::new(ids.next(&key)?, key, SafeText::new(rule_id), category);
     if let Some(title) = title.filter(|title| !title.trim().is_empty()) {
         finding.title = SafeText::new(title);
@@ -638,6 +659,42 @@ mod tests {
             import(&report, stated("b")),
             Err(Error::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn a_mixed_report_keeps_each_category_and_severity() {
+        let text = include_str!("../../../bench/cases/sarif-mixed.sarif");
+        let report: Value = serde_json::from_str(text).unwrap();
+        let read = |options| import(&report, options).unwrap();
+        let evidence = read(ImportOptions::default()).remove(0);
+        let saved = serde_json::to_string(&evidence).unwrap();
+        let loaded: crate::evidence::Evidence = serde_json::from_str(&saved).unwrap();
+        let mut found: Vec<_> = loaded
+            .findings()
+            .iter()
+            .map(|finding| (finding.rule_id.as_str(), finding.category, finding.severity))
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("open-port", Category::Infrastructure, Severity::Medium),
+                ("package", Category::Dependencies, Severity::Critical),
+                ("package", Category::Dependencies, Severity::Medium),
+                ("token", Category::Secrets, Severity::High),
+                ("two-kinds", Category::Unknown, Severity::Medium),
+                ("untagged", Category::Unknown, Severity::Medium),
+            ]
+        );
+        assert_eq!(evidence.coverage()[0].category, Category::Unknown);
+        assert!(!saved.contains("Synthetic token"));
+        assert!(saved.contains("Synthetic open-port"));
+        let stated = read(ImportOptions {
+            category: Some(Category::Container),
+            ..Default::default()
+        });
+        let all_stated = |finding: &Finding| finding.category == Category::Container;
+        assert!(stated[0].findings().iter().all(all_stated));
     }
 
     #[test]

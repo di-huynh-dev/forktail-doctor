@@ -4,7 +4,7 @@
 
 | Scorecard | What it counts |
 |---|---|
-| `import_fidelity` | Records kept with the right rule, severity, place and version, out of all labelled records. An invented record lowers the score |
+| `import_fidelity` | Records kept with the right rule, severity, category, place and version, out of all labelled records. An invented record lowers the score |
 | `coverage_accounting` | Reports whose status is right: complete, partial, failed or refused |
 | `reliability` | Cases that give the same result three times in a row |
 | `accuracy` | Issues that Doctor finds by itself. Not measured, because Doctor only reads reports from other tools today |
