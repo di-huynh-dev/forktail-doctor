@@ -326,6 +326,15 @@ fn category(result: &Value, rule: &Value, run: Category) -> Category {
     }
 }
 
+fn concerns_a_secret(result: &Value, rule: &Value) -> bool {
+    [result, rule]
+        .into_iter()
+        .flat_map(|source| items(&source["properties"]["tags"]))
+        .filter_map(Value::as_str)
+        .flat_map(|tag| tag.split(|letter: char| !letter.is_alphanumeric()))
+        .any(|word| word.eq_ignore_ascii_case("secret") || word.eq_ignore_ascii_case("secrets"))
+}
+
 fn severity(result: &Value, rule: &Value) -> (Severity, String) {
     let score = [result, rule].into_iter().find_map(|source| {
         let value = &source["properties"]["security-severity"];
@@ -413,7 +422,9 @@ fn parse_result(
     };
     let category = category(result, rule, run_category);
     let mut finding = Finding::new(ids.next(&key)?, key, SafeText::new(rule_id), category);
-    if let Some(title) = title.filter(|title| !title.trim().is_empty()) {
+    if let Some(title) = title.filter(|title| !title.trim().is_empty())
+        && !concerns_a_secret(result, rule)
+    {
         finding.title = SafeText::new(title);
     }
     let (severity, original) = severity(result, rule);

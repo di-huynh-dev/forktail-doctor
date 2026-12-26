@@ -74,6 +74,7 @@ pub enum Reason {
     RulesetUnknown,
     ExpectedUnitMissing,
     ExpectedUnitIncomplete,
+    RequiredCategoryNotDeclared,
 }
 
 pub fn next_action(code: Reason) -> &'static str {
@@ -123,6 +124,9 @@ pub fn next_action(code: Reason) -> &'static str {
         }
         Reason::ExpectedUnitIncomplete => {
             "Run the tool again for this scope until it finishes without gaps, then import the report"
+        }
+        Reason::RequiredCategoryNotDeclared => {
+            "Add a part of this category with scope set --unit, together with the parts declared now, or use a policy that does not require it"
         }
     }
 }
@@ -406,6 +410,22 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
                     .iter()
                     .filter_map(|unit| unit_gap(unit, input.head)),
             );
+            if input.scope.is_some() {
+                let undeclared = policy
+                    .required_categories
+                    .iter()
+                    .filter(|category| !found.expects(category));
+                gaps.extend(undeclared.map(|category| {
+                    run_reason(
+                        Reason::RequiredCategoryNotDeclared,
+                        None,
+                        Some(format!(
+                            "{} is required, but the declared scope has no part of it to check",
+                            category.name()
+                        )),
+                    )
+                }));
+            }
             assessment = Some(found);
         }
         policy => gaps.push(run_reason(
@@ -458,6 +478,9 @@ fn unit_gap(unit: &UnitResult, head: &[Evidence]) -> Option<GateReason> {
         _ => Reason::ExpectedUnitIncomplete,
     };
     let mut detail = format!("{} in scope {}", unit.category.name(), unit.scope);
+    if let Some(note) = &unit.note {
+        detail = format!("{detail}. {note}");
+    }
     let known: BTreeSet<_> = head
         .iter()
         .flat_map(Evidence::coverage)
@@ -514,6 +537,7 @@ fn evaluate(
                 Some(run.producer.name.to_string()),
             ));
         }
+        let is_trusted = !policy.enforced || provenance == Provenance::Verified;
         for row in evidence.coverage() {
             checks.push(Check {
                 category: row.category,
@@ -521,7 +545,9 @@ fn evaluate(
                 scope: row.scope.clone(),
                 run_id: run.id.clone(),
                 provenance,
-                usable: problems.is_empty() && row.completeness == Completeness::Complete,
+                usable: is_trusted
+                    && problems.is_empty()
+                    && row.completeness == Completeness::Complete,
             });
         }
         gaps.extend(

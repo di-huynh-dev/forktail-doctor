@@ -18,6 +18,7 @@ use crate::{
     input::{Limits, read_report},
     model::{
         Category, Finding, FindingId, JobState, Project, ProjectId, RunId, RunStatus, SourceId,
+        scope_name,
     },
     review::{Change, diff},
     schedule::Schedule,
@@ -176,7 +177,14 @@ fn read_job(row: &Row<'_>) -> rusqlite::Result<Job> {
 
 impl Store {
     pub fn add_source(&mut self, project: &Project, source: SourceKind) -> Result<Source> {
-        if let SourceKind::Folder { path, format, .. } = &source {
+        if let SourceKind::Folder {
+            path,
+            format,
+            scope,
+            ..
+        } = &source
+        {
+            scope.as_deref().map(scope_name).transpose()?;
             if !Path::new(path).is_absolute() || !fs::metadata(path)?.is_dir() {
                 return Err(Error::InvalidRecord("choose an existing folder to watch"));
             }

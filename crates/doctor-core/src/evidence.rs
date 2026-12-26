@@ -251,6 +251,7 @@ mod tests {
                 origin: Origin::Imported,
                 input_sha256: None,
                 data: None,
+                scope_is_exact: true,
             },
             coverage: vec![Coverage {
                 category: Category::SourceSecurity,

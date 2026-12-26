@@ -46,7 +46,7 @@ These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gose
 
 If one tool mixes several kinds of issues in a run and has no known category, each result gets its category from the tags `vulnerability`, `secret` or `misconfiguration`. A result with none or several of them stays `unknown`. The run itself also stays `unknown`, so it does not count as a check of any category.
 
-Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
+Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. If a result or its rule has a tag with the word `secret` or `secrets`, or the category is secrets, they show only the rule ID. This applies when a report is imported, so titles stored by an earlier version stay until you remove them with `forget` and import again. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
 
 Many tools do not say when they ran or whether they finished. Add `--observed-at`, `--confirm-complete` and `--ruleset` when you know the answer. Without them the evidence stays incomplete.
 
@@ -98,11 +98,13 @@ forktail-doctor scope set --project . --unit source-security=web --unit source-s
 forktail-doctor scope show --project .
 ```
 
-Each part is a category and a scope name. Import reports with the same name in `--scope`. The gate then counts every declared part, for example `Coverage: Incomplete. source security 1 of 2 checked`, and a missing or unfinished part makes the decision inconclusive. A blocking finding still blocks, and the missing parts are listed with it.
+Each part is a category and a scope name. Import reports with exactly the same name in `--scope`. A name that Doctor cannot keep exactly is refused: longer than 8192 bytes, or with tabs, line breaks, control characters, or a web address that holds a password or query. This includes the part name that Doctor adds when a SARIF report has several runs. If an earlier version stored a name that it may have changed, that part stays indeterminate until you run `scope set` and import the report again. The gate then counts every declared part, for example `Coverage: Incomplete. source security 1 of 2 checked`, and a missing or unfinished part makes the decision inconclusive. A blocking finding still blocks, and the missing parts are listed with it.
 
 Without a declaration, Doctor shows `Coverage: Unknown`. The decision and exit code then follow the policy alone, so a pass covers only the reports listed and not the whole project.
 
 `Coverage: Complete` needs a finished, current check of every declared part, and at least one declared part for each category the policy requires. With `--enforce` the checks must also be verified.
+
+If the declared scope has no part to check for a category that the policy requires, the decision is inconclusive with `REQUIRED_CATEGORY_NOT_DECLARED`, even when a report of that category exists. This also applies when you use another policy, such as `quality`, on a project that declared only security parts.
 
 An excluded part needs a reason, stays visible, and never replaces a category that the policy requires. Earlier declarations are kept, and a passport uses the one its evaluation was made with. If there was none, the current one can add gaps, but the coverage stays unknown. The gate shows only the parts its policy looks at, and marks the others as not evaluated.
 
@@ -151,7 +153,7 @@ A statement about a deployment names a commit in `revision`, or an `artifact` th
  "revision": "<commit>", "status": "succeeded", "occurred_at": "2026-01-02T03:04:05Z"}
 ```
 
-`--enforce` needs verified reports and `--revision-from-ci`, which reads the commit from GitHub Actions or GitLab CI. In a GitHub pull request job that commit is the merge commit, so scan the same one. Run the job from a protected workflow, because anyone who can edit it can change the options.
+With `--enforce`, reports that are not verified are not listed under "Covers", but their findings still block. `--enforce` needs verified reports and `--revision-from-ci`, which reads the commit from GitHub Actions or GitLab CI. In a GitHub pull request job that commit is the merge commit, so scan the same one. Run the job from a protected workflow, because anyone who can edit it can change the options.
 
 ### Release passports
 

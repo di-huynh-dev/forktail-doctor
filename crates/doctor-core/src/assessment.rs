@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Error, Result,
     evidence::Evidence,
-    model::{Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId},
+    model::{Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId, scope_name},
     policy::Policy,
     review::{ExpectedRevision, GateInput, Reason},
     text::SafeText,
@@ -22,7 +22,22 @@ pub struct ExpectedUnit {
     pub scope: SafeText,
     #[serde(default)]
     pub excluded: Option<SafeText>,
+    #[serde(default)]
+    pub scope_is_exact: bool,
 }
+
+impl ExpectedUnit {
+    pub fn new(category: Category, scope: &str, excluded: Option<SafeText>) -> Result<Self> {
+        Ok(Self {
+            category,
+            scope: scope_name(scope)?,
+            excluded,
+            scope_is_exact: true,
+        })
+    }
+}
+
+const SCOPE_NOT_EXACT: &str = "This name was stored by an older version and may stand for several scopes. Run scope set and import the report again";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpectedScope {
@@ -124,6 +139,16 @@ pub struct Assessment {
     pub units: Vec<UnitResult>,
 }
 
+impl Assessment {
+    pub(crate) fn expects(&self, category: &Category) -> bool {
+        has_part(&self.totals, category)
+    }
+}
+
+fn has_part(totals: &BTreeMap<Category, UnitTotals>, category: &Category) -> bool {
+    totals.get(category).is_some_and(|total| total.expected > 0)
+}
+
 struct Candidate<'a> {
     evidence: &'a Evidence,
     state: UnitState,
@@ -153,13 +178,12 @@ pub(crate) fn assess(
             }
         }
     }
-    let has_unit = |category| {
-        let total: Option<&UnitTotals> = totals.get(category);
-        total.is_some_and(|total| total.expected > 0)
-    };
     let coverage = if totals.values().all(|total| total.expected == 0) {
         ScopeCoverage::Unknown
-    } else if policy.required_categories.iter().all(has_unit)
+    } else if policy
+        .required_categories
+        .iter()
+        .all(|category| has_part(&totals, category))
         && totals.values().all(|total| total.usable == total.expected)
     {
         ScopeCoverage::Complete
@@ -209,7 +233,10 @@ fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> U
         .into_iter()
         .map(|(evidence, row)| Candidate {
             evidence,
-            state: state_of(evidence, row),
+            state: match state_of(evidence, row) {
+                UnitState::Completed if !is_same_scope(unit, evidence) => UnitState::Indeterminate,
+                state => state,
+            },
         })
         .min_by_key(|found| (found.state, Reverse(found.evidence.run().ordered_at())));
     let Some(Candidate { evidence, state }) = best else {
@@ -251,8 +278,16 @@ fn assess_unit(unit: &ExpectedUnit, input: &GateInput<'_>, policy: &Policy) -> U
             .filter_map(|(applies, reason)| applies.then_some(reason))
             .collect(),
         runs,
-        ..empty(state, None)
+        ..empty(
+            state,
+            (!is_same_scope(unit, evidence)).then(|| SafeText::new(SCOPE_NOT_EXACT)),
+        )
     }
+}
+
+fn is_same_scope(unit: &ExpectedUnit, evidence: &Evidence) -> bool {
+    let both_exact = unit.scope_is_exact && evidence.run().scope_is_exact;
+    both_exact || !unit.scope.may_have_changed()
 }
 
 fn is_for_another_revision(evidence: &Evidence, expected: &ExpectedRevision) -> bool {
@@ -276,11 +311,7 @@ mod tests {
     use super::*;
 
     fn unit(category: Category, scope: &str, excluded: Option<&str>) -> ExpectedUnit {
-        ExpectedUnit {
-            category,
-            scope: SafeText::new(scope),
-            excluded: excluded.map(SafeText::new),
-        }
+        ExpectedUnit::new(category, scope, excluded.map(SafeText::new)).unwrap()
     }
 
     #[test]

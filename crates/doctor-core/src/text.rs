@@ -35,6 +35,17 @@ impl SafeText {
         safe
     }
 
+    pub fn exact(raw: &str) -> Option<Self> {
+        let safe = Self::new(raw);
+        (!safe.truncated && safe.text == raw).then_some(safe)
+    }
+
+    pub(crate) fn may_have_changed(&self) -> bool {
+        self.truncated
+            || self.text.contains([' ', char::REPLACEMENT_CHARACTER])
+            || self.text.contains("://")
+    }
+
     fn shortened(raw: &str) -> Self {
         let mut text = String::with_capacity(raw.len().min(MAX_TEXT_BYTES));
         for c in raw.chars() {
@@ -140,6 +151,27 @@ mod tests {
         assert!(vietnamese.is_truncated());
         assert_eq!(vietnamese.as_str(), "ế".repeat(2730));
         assert!(cut.to_string().ends_with("… [truncated]"));
+    }
+
+    #[test]
+    fn every_changed_text_is_recognised() {
+        let long = "a".repeat(8193);
+        for raw in [
+            long.as_str(),
+            "a\tb",
+            "a\rb",
+            "a\u{7}b",
+            "a\u{202e}b",
+            "https://me:pw@a.example",
+            "x://a?b",
+        ] {
+            assert_eq!(SafeText::exact(raw), None, "{raw:?}");
+            assert!(SafeText::new(raw).may_have_changed(), "{raw:?}");
+        }
+        for raw in [&long[1..], "a b", "a/b (c) #2", "https://a.example/x", "ế"] {
+            assert_eq!(SafeText::exact(raw).unwrap().as_str(), raw);
+        }
+        assert!(!SafeText::new("packages/web").may_have_changed());
     }
 
     #[test]

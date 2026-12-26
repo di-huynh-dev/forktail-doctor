@@ -79,6 +79,22 @@ impl Desk {
         assert!(output.status.success(), "{}", text(&output.stderr));
     }
 
+    fn import_sarif(&self, sarif: &Value, extra: &[&str]) -> Output {
+        let path = self.0.path().join("raw.sarif");
+        fs::write(&path, sarif.to_string()).unwrap();
+        let revision = "a".repeat(40);
+        let words = [
+            "import",
+            "--format",
+            "sarif",
+            "--input",
+            path.to_str().unwrap(),
+            "--revision",
+            &revision,
+        ];
+        self.run(&[&words[..], extra].concat())
+    }
+
     fn gate_words(&self) -> [String; 5] {
         let snapshot = self.json(&["snapshot"]);
         let id = snapshot["snapshot"]["id"].as_str().unwrap();
@@ -102,6 +118,7 @@ impl Desk {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Report<'a> {
     tool: &'a str,
     scope: &'a str,
@@ -380,7 +397,13 @@ fn an_exclusion_is_shown_and_never_replaces_a_required_check() {
     let (code, report) = desk.gate(&[]);
     assert_eq!(
         (code, codes(&report)),
-        (Some(4), vec!["REQUIRED_CATEGORY_MISSING"])
+        (
+            Some(4),
+            vec![
+                "REQUIRED_CATEGORY_MISSING",
+                "REQUIRED_CATEGORY_NOT_DECLARED"
+            ]
+        )
     );
     assert_eq!(report["assessment"]["coverage"], "unknown");
 }
@@ -526,5 +549,223 @@ fn a_later_declaration_adds_gaps_but_never_completes_an_old_decision() {
         assert_eq!(decision["assessment"]["coverage"], "unknown");
         let shown = desk.text(&words);
         assert!(shown.contains("declared after this evaluation"), "{shown}");
+    }
+}
+
+fn finished_run(tool: &str, part: Option<&str>) -> Value {
+    let mut run = json!({"tool": {"driver": {"name": tool}}, "results": [],
+        "invocations": [{"executionSuccessful": true,
+            "endTimeUtc": jiff::Timestamp::now().to_string()}]});
+    if let Some(part) = part {
+        run["automationDetails"] = json!({"id": format!("{part}/1")});
+    }
+    run
+}
+
+fn sarif(runs: &[Value]) -> Value {
+    json!({"version": "2.1.0", "runs": runs})
+}
+
+#[test]
+fn a_required_category_without_a_part_to_check_never_passes() {
+    let dependencies = Report {
+        tool: "OSV-Scanner",
+        ..WEB
+    };
+    let cases = [
+        (&[][..], &["source-security=web"][..], &[WEB][..]),
+        (&["dependencies=web"], &[], &[dependencies, WEB]),
+        (
+            &["dependencies=web"],
+            &["source-security=web"],
+            &[dependencies, WEB],
+        ),
+    ];
+    for (units, excluded, reports) in cases {
+        let desk = Desk::new();
+        desk.declare(units, excluded);
+        for report in reports {
+            desk.import(report);
+        }
+        let (code, report) = desk.gate(&[]);
+        assert_eq!(
+            (code, codes(&report)),
+            (Some(4), vec!["REQUIRED_CATEGORY_NOT_DECLARED"])
+        );
+        assert_ne!(report["assessment"]["coverage"], "complete");
+        let gap = &report["gaps"][0];
+        assert!(gap["detail"].as_str().unwrap().contains("source_security"));
+        let action = gap["next_action"].as_str().unwrap();
+        assert!(action.contains("scope set"), "{action}");
+        assert!(desk.gate_text().contains(action));
+
+        desk.import(&Report {
+            critical: &["bad"],
+            ..WEB
+        });
+        let (code, report) = desk.gate(&[]);
+        assert_eq!(code, Some(3));
+        assert_eq!(
+            codes(&report),
+            ["NEW_CRITICAL", "REQUIRED_CATEGORY_NOT_DECLARED"]
+        );
+    }
+}
+
+#[test]
+fn a_scope_name_that_cannot_be_kept_exactly_is_refused_everywhere() {
+    let longest = "a".repeat(8192);
+    let too_long = format!("{longest}b");
+    let two_byte = format!("{}é", "a".repeat(8191));
+    let desk = Desk::new();
+    let report = sarif(&[finished_run("Semgrep", None)]);
+    let folder = desk.0.path().join("app");
+    let folder = folder.to_str().unwrap();
+    for name in [
+        &too_long,
+        &two_byte,
+        "a\tb",
+        "a\nb",
+        "a\u{1b}b",
+        "a\u{202e}b",
+        "https://me:hidden@a.example/x",
+        "https://a.example/x?key=hidden",
+    ] {
+        let unit = format!("source-security={name}");
+        let watch = ["monitor", "add-folder", "--format", "sarif", "--folder"];
+        for output in [
+            desk.run(&["scope", "set", "--unit", &unit]),
+            desk.import_sarif(&report, &["--scope", name]),
+            desk.run(&[&watch[..], &[folder, "--scope", name]].concat()),
+        ] {
+            let error = text(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{error}");
+            assert!(error.contains("scope name"), "{error}");
+            assert!(!error.contains("hidden"), "{error}");
+        }
+    }
+    assert_eq!(desk.json(&["scope", "show"])["scope"], Value::Null);
+    assert!(!desk.run(&["snapshot"]).status.success());
+
+    let unit = format!("source-security={longest}");
+    desk.declare(&[&unit], &[]);
+    let output = desk.import_sarif(&report, &["--scope", &longest]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let (_, report) = desk.gate(&[]);
+    assert_eq!(report["assessment"]["coverage"], "complete");
+}
+
+#[test]
+fn generated_scope_names_are_exact_or_refused() {
+    let desk = Desk::new();
+    let long = "a".repeat(8190);
+    let once = sarif(&[finished_run("Semgrep", None)]);
+    let twice = sarif(&[finished_run("Semgrep", None), finished_run("Semgrep", None)]);
+    let part = |name| sarif(&[finished_run("Semgrep", Some(name))]);
+    assert!(
+        desk.import_sarif(&once, &["--scope", &long])
+            .status
+            .success()
+    );
+    for (report, scope) in [
+        (&twice, long.as_str()),
+        (&part("js"), &long),
+        (&part("j\ts"), "web"),
+    ] {
+        let output = desk.import_sarif(report, &["--scope", scope]);
+        let error = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(error.contains("scope name"), "{error}");
+    }
+
+    desk.declare(&["source-security=web (j s)"], &[]);
+    let output = desk.import_sarif(&part("j s"), &["--scope", "web"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let runs = desk.json(&["history"])["runs"].as_array().unwrap().len();
+    assert_eq!(runs, 2);
+    let (_, report) = desk.gate(&[]);
+    assert_eq!(unit(&report, "web (j s)")["state"], "completed");
+}
+
+#[test]
+fn names_that_look_alike_stay_different_scopes() {
+    let names = ["a b", "a  b", "a b ", "A b", "a\u{a0}b"];
+    let desk = Desk::new();
+    let units = names.map(|name| format!("source-security={name}"));
+    let units: Vec<_> = units.iter().map(String::as_str).collect();
+    desk.declare(&units, &[]);
+    desk.import(&Report {
+        scope: names[0],
+        ..WEB
+    });
+    let (code, report) = desk.gate(&[]);
+    assert_eq!(code, Some(4));
+    assert_eq!(unit(&report, names[0])["state"], "completed");
+    for name in &names[1..] {
+        assert_eq!(unit(&report, name)["state"], "missing", "{name:?}");
+    }
+}
+
+#[test]
+fn a_secret_tag_hides_the_rule_title_whatever_the_category() {
+    let marker = "SYNTHETIC-MARKER-7Q";
+    let rule = |id: &str, tags: &[&str], title: &str| {
+        json!({"id": id, "name": title, "shortDescription": {"text": title},
+            "properties": {"tags": tags}})
+    };
+    let mut run = finished_run("acme-all", None);
+    run["tool"]["driver"]["rules"] = json!([
+        rule("both", &["secret", "misconfiguration"], marker),
+        rule("plural", &["Security/Secrets"], marker),
+        rule("tagged-result", &[], marker),
+        rule("port", &["misconfiguration"], "Open port"),
+        rule("plain", &["secretary"], "Plain title"),
+    ]);
+    run["results"] = json!([
+        {"ruleId": "both"},
+        {"ruleId": "plural"},
+        {"ruleId": "tagged-result", "properties": {"tags": ["vulnerability", "secret"]}},
+        {"ruleId": "port"},
+        {"ruleId": "plain"},
+    ]);
+    let report = sarif(&[run]);
+    for extra in [
+        &[][..],
+        &["--category", "source-security"],
+        &["--category", "infrastructure"],
+        &["--category", "secrets"],
+    ] {
+        let desk = Desk::new();
+        let output = desk.import_sarif(&report, extra);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        let found = desk.json(&["findings"]);
+        let shown = [
+            text(&output.stdout),
+            found.to_string(),
+            desk.text(&["findings"]),
+            desk.text(&["report"]),
+            desk.json(&["report"]).to_string(),
+        ];
+        for shown in &shown {
+            assert!(!shown.contains(marker), "{extra:?}: {shown}");
+        }
+        for file in fs::read_dir(desk.0.path().join("data")).unwrap() {
+            let bytes = fs::read(file.unwrap().path()).unwrap();
+            let mut windows = bytes.windows(marker.len());
+            assert!(!windows.any(|part| part == marker.as_bytes()), "{extra:?}");
+        }
+        if extra.last() != Some(&"secrets") {
+            assert!(shown[1].contains("Open port"), "{}", shown[1]);
+            assert!(shown[1].contains("Plain title"), "{}", shown[1]);
+        }
+        if extra.is_empty() {
+            let kind = |rule: &str| {
+                let findings = found["findings"].as_array().unwrap();
+                let is_rule = |item: &&Value| item.to_string().contains(&format!("\"{rule}\""));
+                findings.iter().find(is_rule).unwrap().to_string()
+            };
+            assert!(kind("both").contains("\"unknown\""), "{}", kind("both"));
+            assert!(kind("port").contains("\"infrastructure\""));
+        }
     }
 }

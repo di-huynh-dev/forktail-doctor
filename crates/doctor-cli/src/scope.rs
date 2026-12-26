@@ -25,11 +25,8 @@ fn read_unit(
             "{name} must be CATEGORY=SCOPE, such as dependencies=project"
         ))
     })?;
-    Ok(ExpectedUnit {
-        category: choose::<Category>(name, category, CATEGORIES)?,
-        scope: SafeText::new(scope),
-        excluded: excluded.cloned(),
-    })
+    let category = choose::<Category>(name, category, CATEGORIES)?;
+    Ok(ExpectedUnit::new(category, scope, excluded.cloned())?)
 }
 
 fn describe(text: &mut String, scope: &ExpectedScope) {

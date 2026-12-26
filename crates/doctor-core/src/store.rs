@@ -826,11 +826,7 @@ mod tests {
         let desk = desk();
         let project = &desk.project;
         let mut store = Store::open(&desk.data).unwrap();
-        let unit = |scope: &str| ExpectedUnit {
-            category: Category::Dependencies,
-            scope: SafeText::new(scope),
-            excluded: None,
-        };
+        let unit = |scope: &str| ExpectedUnit::new(Category::Dependencies, scope, None).unwrap();
         let time = |text: &str| text.parse::<Timestamp>().unwrap();
         let (first_day, second_day) = (time("2026-01-01T00:00:00Z"), time("2026-01-02T00:00:00Z"));
         assert!(store.set_scope(project, vec![], first_day).is_err());
@@ -857,6 +853,84 @@ mod tests {
         assert_eq!(store.scope_history(&project.id).unwrap().len(), 3);
         store.delete_history(&project.id, None).unwrap();
         assert!(store.scope_history(&project.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_stored_name_that_may_have_changed_never_completes_a_scope() {
+        use crate::{
+            assessment::{ExpectedUnit, ScopeCoverage, UnitState},
+            model::{Revision, RevisionConfidence, RevisionSource},
+            policy::Policy,
+            review::{ExpectedRevision, Reason, Verdict},
+        };
+        let desk = desk();
+        let path = desk.project.approved_root.join("report.sarif");
+        let report = sarif("2026-01-02T00:00:00Z", &[]);
+        fs::write(&path, report.to_string()).unwrap();
+        let bytes = read_report(&path, &Limits::DEFAULT).unwrap();
+        let revision = Revision::new(&"a".repeat(40), RevisionConfidence::UserStated).unwrap();
+        let now: Timestamp = "2026-01-02T01:00:00Z".parse().unwrap();
+        let mut store = Store::open(&desk.data).unwrap();
+        let import = |store: &mut Store, name: &str| {
+            let context = ImportContext {
+                root: &desk.project.approved_root,
+                project_id: desk.project.id.clone(),
+                imported_at: now,
+                options: ImportOptions {
+                    scope: Some(name.into()),
+                    revision: Some(revision.clone()),
+                    ruleset: Some("r1".into()),
+                    ..Default::default()
+                },
+            };
+            let batch =
+                import_report(&bytes, ReportFormat::Sarif, &context, &Limits::DEFAULT).unwrap();
+            store.save_import(&desk.project, &batch).unwrap().run_ids
+        };
+        let declare = |store: &mut Store, name: &str| {
+            let unit = ExpectedUnit::new(Category::SourceSecurity, name, None).unwrap();
+            store.set_scope(&desk.project, vec![unit], now).unwrap();
+        };
+        let forget = |store: &Store, table: &str, path: &str| {
+            let sql = format!("UPDATE {table} SET record = json_remove(record, '{path}')");
+            assert!(store.connection.execute(&sql, []).unwrap() > 0);
+        };
+        let gate = |store: &mut Store, runs: &[RunId]| {
+            let project = &desk.project.id;
+            let snapshot = store
+                .create_snapshot(project, runs.iter().cloned().collect(), now)
+                .unwrap();
+            let expected = ExpectedRevision {
+                revision: revision.clone(),
+                source: RevisionSource::UserStated,
+            };
+            let policy = Policy::named("security").unwrap();
+            store
+                .gate(project, snapshot.id(), None, &expected, now, Some(&policy))
+                .unwrap()
+        };
+        for (name, is_clear) in [("web", true), ("a b", false)] {
+            for (table, field) in [
+                ("runs", "$[0].scope_is_exact"),
+                ("expected_scopes", "$.units[0].scope_is_exact"),
+            ] {
+                store.delete_history(&desk.project.id, None).unwrap();
+                declare(&mut store, name);
+                let runs = import(&mut store, name);
+                assert_eq!(gate(&mut store, &runs).verdict, Verdict::Pass);
+                forget(&store, table, field);
+                let report = gate(&mut store, &runs);
+                let found = report.assessment.unwrap();
+                assert_eq!(found.coverage == ScopeCoverage::Complete, is_clear);
+                assert_eq!(report.verdict == Verdict::Pass, is_clear, "{table} {name}");
+                if !is_clear {
+                    assert_eq!(found.units[0].state, UnitState::Indeterminate);
+                    assert_eq!(report.gaps[0].code, Reason::ExpectedUnitIncomplete);
+                    let detail = report.gaps[0].detail.as_deref().unwrap();
+                    assert!(detail.contains("older version"), "{detail}");
+                }
+            }
+        }
     }
 
     #[test]

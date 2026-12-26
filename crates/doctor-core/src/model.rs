@@ -213,6 +213,14 @@ pub struct Run {
     pub input_sha256: Option<String>,
     #[serde(default)]
     pub data: Option<AdvisoryData>,
+    #[serde(default)]
+    pub scope_is_exact: bool,
+}
+
+pub fn scope_name(raw: &str) -> Result<SafeText> {
+    SafeText::exact(raw).ok_or(Error::InvalidRecord(
+        "a scope name must be kept exactly, together with the part name that a report adds to it. Use at most 8192 bytes, without tabs, line breaks, control characters or web addresses that hold a password or query",
+    ))
 }
 
 impl Run {
