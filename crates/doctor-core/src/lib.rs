@@ -16,6 +16,7 @@ pub mod inventory;
 pub mod location;
 pub mod model;
 pub mod package;
+pub mod plan;
 pub mod policy;
 pub mod providers;
 pub mod release;

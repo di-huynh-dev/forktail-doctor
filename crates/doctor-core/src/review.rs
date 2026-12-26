@@ -207,6 +207,28 @@ fn lines(group: &[&Finding]) -> impl Iterator<Item = u32> {
         .filter_map(|finding| finding.location.as_ref()?.line)
 }
 
+pub fn open_findings<'a>(
+    evidence: &'a Evidence,
+    decisions: &HashMap<String, Decision>,
+    now: Timestamp,
+) -> Vec<&'a Finding> {
+    let mut open = Vec::new();
+    for (key, group) in by_key(evidence) {
+        let decision = decisions.get(key).filter(|decision| {
+            matches!(
+                decision.disposition,
+                Disposition::AcceptedRisk | Disposition::FalsePositive
+            ) && decision.expires_at.is_none_or(|expiry| expiry > now)
+        });
+        let reviewed = decision.and_then(|decision| decision.reviewed.as_ref());
+        open.extend(group.iter().copied().filter(|finding| {
+            !finding.suppressed_by_tool
+                && !reviewed.is_some_and(|reviewed| reviewed.covers(finding, &group))
+        }));
+    }
+    open
+}
+
 struct Pairs<'a> {
     kept: Vec<(&'a Finding, Option<&'a Finding>)>,
     gone: Vec<&'a Finding>,

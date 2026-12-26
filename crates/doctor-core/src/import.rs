@@ -58,6 +58,7 @@ pub struct ImportOptions {
     pub attestation: Option<Attestation>,
     pub lockfile: Option<YarnLock>,
     pub data: Option<crate::model::AdvisoryData>,
+    pub origin: Origin,
 }
 
 pub struct ImportContext<'a> {
@@ -209,6 +210,8 @@ fn import_key(
             )
         )
     });
+    let origin =
+        (options.origin != Origin::Imported).then(|| format!("origin {:?}", options.origin));
     let exact = scopes
         .iter()
         .any(SafeText::may_have_changed)
@@ -225,7 +228,8 @@ fn import_key(
             .chain(statement)
             .chain(lockfile.as_deref())
             .chain(exact)
-            .chain(metadata.as_deref()),
+            .chain(metadata.as_deref())
+            .chain(origin.as_deref()),
     )
 }
 
@@ -243,9 +247,10 @@ fn build(
         producer.version = options.producer_version.as_deref().map(SafeText::new);
     }
     let mut reasons = parsed.reasons;
-    let speaker = match options.attestation {
-        Some(_) => "a signed statement",
-        None => "the person importing the report",
+    let speaker = match (&options.attestation, options.origin) {
+        (Some(_), _) => "a signed statement",
+        (None, Origin::Provider) => "Forktail Doctor, which ran the tool",
+        (None, _) => "the person importing the report",
     };
     let mut completeness = parsed.completeness;
     if options.confirm_complete && completeness == Completeness::Unknown {
@@ -283,7 +288,7 @@ fn build(
             imported_at: context.imported_at,
             status: parsed.status,
             attestation: options.attestation.clone(),
-            origin: Origin::Imported,
+            origin: options.origin,
             input_sha256: Some(input_sha256.to_string()),
             data: options.data.clone(),
             inventory: options

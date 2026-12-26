@@ -5,9 +5,13 @@ mod evidence;
 mod monitor;
 mod net;
 mod output;
+mod packages;
 mod release;
 mod review;
+mod scan;
 mod scope;
+mod snapshot;
+mod tools;
 mod trust;
 
 use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
@@ -23,7 +27,14 @@ Usage: forktail-doctor inspect [DIRECTORY]
 
 inspect lists root manifests and checks for a .git marker. No security checks are run.
 Inventory reads a local Yarn Classic lockfile. Nothing is sent over the network
-unless you allow it with monitor add-advisories.
+unless you allow it with scan --online or monitor add-advisories.
+
+Scan
+  scan       [--online] [--rules PATH] [--all] [--timeout SECONDS] [--format text|json]
+             Runs the security tools installed on this computer, keeps their results and
+             says what to do first. Uses yarn audit, bun audit, Gitleaks and Semgrep.
+             --online sends package names and versions to the npm registry and downloads
+             Semgrep rules. --rules uses your own Semgrep rules
 
 Reports
   inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json|html]
@@ -108,6 +119,12 @@ struct Entry {
 }
 
 const COMMANDS: &[Entry] = &[
+    Entry {
+        name: "scan",
+        run: scan::scan,
+        options: &["--project", "--rules", "--timeout", "--format"],
+        switches: &["--online", "--all"],
+    },
     Entry {
         name: "inventory",
         run: evidence::inventory,

@@ -11,8 +11,8 @@ use crate::{
     import::ImportOptions,
     input::{Limits, ReportBytes},
     model::{
-        Category, DeploymentEvidence, DeploymentStatus, DeploymentTarget, ProjectId, Provenance,
-        Revision, RevisionConfidence, Run, TrustedKeyId,
+        Category, DeploymentEvidence, DeploymentStatus, DeploymentTarget, Origin, ProjectId,
+        Provenance, Revision, RevisionConfidence, Run, TrustedKeyId,
     },
     remote::HttpUrl,
     schema::decode,
@@ -225,6 +225,7 @@ pub fn attested_options(
         lockfile: None,
         data: None,
         attestation: Some(attestation),
+        origin: Origin::Imported,
     })
 }
 

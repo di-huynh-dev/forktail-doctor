@@ -1,0 +1,406 @@
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
+
+use semver::Version;
+use serde::Serialize;
+
+use crate::{
+    model::{Category, DependencyUse, Finding, FindingId, Severity},
+    text::SafeText,
+    yarn_lock::is_in_range,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum StepKind {
+    UpdatePackage,
+    RemoveSecret,
+    ReviewResult,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TargetSource {
+    ReportedFix,
+    OutsideAffectedRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Target {
+    pub version: String,
+    pub source: TargetSource,
+    pub is_major: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Step {
+    pub kind: StepKind,
+    pub category: Category,
+    pub severity: Severity,
+    pub reported_level: Option<String>,
+    pub dependency_use: DependencyUse,
+    pub subject: String,
+    pub installed: Option<String>,
+    pub brought_in_by: Option<String>,
+    pub target: Option<Target>,
+    pub without_target: usize,
+    pub advisories: Vec<String>,
+    pub places: Vec<String>,
+    pub findings: Vec<FindingId>,
+}
+
+type Group<'a> = (StepKind, String, Option<&'a str>, Option<&'a str>);
+
+pub fn plan<'a>(findings: impl IntoIterator<Item = &'a Finding>) -> Vec<Step> {
+    let mut groups: BTreeMap<Group<'_>, Vec<&Finding>> = BTreeMap::new();
+    for finding in findings {
+        let text = |value: &'a Option<SafeText>| value.as_ref().map(SafeText::as_str);
+        let key = match (finding.category, &finding.component) {
+            (Category::Dependencies, Some(component)) => (
+                StepKind::UpdatePackage,
+                package_name(component.as_str()),
+                text(&finding.installed_version),
+                text(&finding.brought_in_by),
+            ),
+            (Category::Secrets, _) => (
+                StepKind::RemoveSecret,
+                finding.rule_id.to_string(),
+                None,
+                None,
+            ),
+            _ => (
+                StepKind::ReviewResult,
+                finding.rule_id.to_string(),
+                None,
+                None,
+            ),
+        };
+        groups.entry(key).or_default().push(finding);
+    }
+    let mut steps: Vec<_> = groups
+        .into_iter()
+        .map(|(key, group)| step(key, group))
+        .collect();
+    steps.sort_by_cached_key(|step| {
+        (
+            step_rank(step),
+            step.severity,
+            Reverse(step.findings.len()),
+            step.subject.clone(),
+        )
+    });
+    steps
+}
+
+fn package_name(component: &str) -> String {
+    let name = component.strip_prefix("pkg:npm/").unwrap_or(component);
+    name.replacen("%40", "@", 1)
+}
+
+fn step((kind, subject, installed, brought_in_by): Group<'_>, mut group: Vec<&Finding>) -> Step {
+    group.sort_by_key(|finding| (finding.severity, !is_error(level(finding))));
+    let mut advisories: Vec<String> = Vec::new();
+    let mut places = Vec::new();
+    for finding in &group {
+        if kind == StepKind::UpdatePackage {
+            let id = advisory(finding);
+            if !advisories.contains(&id) {
+                advisories.push(id);
+            }
+        }
+        if let Some(location) = &finding.location {
+            let place = match location.line {
+                Some(line) => format!("{}:{line}", location.path.as_str()),
+                None => location.path.as_str().to_string(),
+            };
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+    }
+    let (target, without_target) = match kind {
+        StepKind::UpdatePackage => find_target(installed, &group),
+        _ => (None, 0),
+    };
+    Step {
+        kind,
+        category: group[0].category,
+        severity: group[0].severity,
+        reported_level: level(group[0]).map(str::to_string),
+        dependency_use: group[0].dependency_use,
+        subject,
+        installed: installed.map(str::to_string),
+        brought_in_by: brought_in_by.map(str::to_string),
+        target,
+        without_target,
+        advisories,
+        places,
+        findings: group.iter().map(|finding| finding.id.clone()).collect(),
+    }
+}
+
+fn step_rank(step: &Step) -> u8 {
+    let base = match (step.kind, step.severity) {
+        (StepKind::RemoveSecret, _) => 1,
+        (_, Severity::Critical) => 0,
+        (_, Severity::High) => 1,
+        (_, Severity::Medium) => 2,
+        (_, Severity::Unknown) if is_error(step.reported_level.as_deref()) => 2,
+        (_, Severity::Low | Severity::Unknown) => 3,
+        (_, Severity::Info) => 4,
+    };
+    base + 2 * u8::from(step.dependency_use == DependencyUse::Development)
+}
+
+fn level(finding: &Finding) -> Option<&str> {
+    finding.original_severity.as_ref().map(SafeText::as_str)
+}
+
+fn is_error(level: Option<&str>) -> bool {
+    level.is_some_and(|level| level.eq_ignore_ascii_case("level error"))
+}
+
+fn advisory(finding: &Finding) -> String {
+    let ids = || finding.advisories.iter().map(SafeText::as_str);
+    ids()
+        .find(|id| id.starts_with("CVE-"))
+        .or_else(|| ids().find(|id| id.starts_with("GHSA-")))
+        .unwrap_or(finding.rule_id.as_str())
+        .to_string()
+}
+
+fn bounds<'a>(range: &'a str, operators: &'a [&str]) -> impl Iterator<Item = Version> + 'a {
+    let spaced = range.replace("||", " || ");
+    let words: Vec<_> = spaced.split_whitespace().map(str::to_string).collect();
+    let mut found = Vec::new();
+    for (index, word) in words.iter().enumerate() {
+        let bare = word.trim_start_matches(['<', '>', '=']);
+        let operator = &word[..word.len() - bare.len()];
+        let bare = if bare.is_empty() {
+            words.get(index + 1).map_or("", String::as_str)
+        } else {
+            bare
+        };
+        if operators.contains(&operator) {
+            found.extend(Version::parse(bare).ok());
+        }
+    }
+    found.into_iter()
+}
+
+fn find_target(installed: Option<&str>, group: &[&Finding]) -> (Option<Target>, usize) {
+    let current = installed.and_then(|version| Version::parse(version).ok());
+    let mut candidates = BTreeSet::new();
+    let mut solvable = Vec::new();
+    for finding in group {
+        let fixes = finding.reported_fixes.iter();
+        let mut found: Vec<_> = fixes
+            .flat_map(|fix| bounds(fix.as_str(), &[">=", "=", ""]).collect::<Vec<_>>())
+            .collect();
+        if found.is_empty()
+            && let Some(range) = &finding.affected_range
+        {
+            found.extend(bounds(range.as_str(), &["<"]));
+        }
+        found.retain(|version| current.as_ref().is_none_or(|current| version > current));
+        if !found.is_empty() {
+            solvable.push(*finding);
+            candidates.extend(found);
+        }
+    }
+    let settles = |version: &Version| {
+        let text = version.to_string();
+        solvable.iter().all(|finding| {
+            let is_affected = finding
+                .affected_range
+                .as_ref()
+                .and_then(|range| is_in_range(range.as_str(), &text))
+                .unwrap_or(false);
+            let mut fixes = finding.reported_fixes.iter().peekable();
+            let is_fixed = fixes.peek().is_none()
+                || fixes.any(|fix| {
+                    is_in_range(fix.as_str(), &text).unwrap_or(false)
+                        || Version::parse(fix.as_str()).is_ok_and(|fix| fix <= *version)
+                });
+            !is_affected && is_fixed
+        })
+    };
+    let Some(version) = candidates.into_iter().find(settles) else {
+        return (None, group.len());
+    };
+    let is_reported = solvable
+        .iter()
+        .all(|finding| !finding.reported_fixes.is_empty());
+    let target = Target {
+        is_major: current.map(|current| {
+            current.major != version.major || (current.major == 0 && current.minor != version.minor)
+        }),
+        version: version.to_string(),
+        source: if is_reported {
+            TargetSource::ReportedFix
+        } else {
+            TargetSource::OutsideAffectedRange
+        },
+    };
+    (Some(target), group.len() - solvable.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{FindingKey, KeyStrength};
+
+    struct Issue<'a> {
+        id: u32,
+        severity: Severity,
+        installed: Option<&'a str>,
+        affected: &'a str,
+        fix: Option<&'a str>,
+        dependency_use: DependencyUse,
+    }
+
+    const ISSUE: Issue<'static> = Issue {
+        id: 1,
+        severity: Severity::High,
+        installed: Some("1.0.0"),
+        affected: "<1.2.0",
+        fix: Some(">=1.2.0"),
+        dependency_use: DependencyUse::Runtime,
+    };
+
+    fn finding(name: &str, issue: &Issue<'_>) -> Finding {
+        let key = FindingKey {
+            value: format!("{name}{}", issue.id),
+            strength: KeyStrength::Strong,
+        };
+        let id = FindingId::parse(&format!("f-{}", issue.id)).unwrap();
+        let rule = SafeText::new(&format!("GHSA-{}", issue.id));
+        let mut finding = Finding::new(id, key, rule, Category::Dependencies);
+        finding.severity = issue.severity;
+        finding.component = Some(SafeText::new(&format!("pkg:npm/{name}")));
+        finding.installed_version = issue.installed.map(SafeText::new);
+        finding.affected_range = Some(SafeText::new(issue.affected));
+        finding.reported_fixes = issue.fix.map(SafeText::new).into_iter().collect();
+        finding.dependency_use = issue.dependency_use;
+        finding
+    }
+
+    fn target(issues: &[Issue<'_>]) -> (Option<String>, usize) {
+        let findings: Vec<_> = issues.iter().map(|issue| finding("left", issue)).collect();
+        let steps = plan(&findings);
+        assert_eq!(steps.len(), 1);
+        let version = steps[0]
+            .target
+            .as_ref()
+            .map(|target| target.version.clone());
+        (version, steps[0].without_target)
+    }
+
+    #[test]
+    fn the_target_settles_every_issue_of_the_package() {
+        let later = Issue {
+            id: 2,
+            affected: ">=1.0.0 <1.4.1",
+            fix: Some(">=1.4.1"),
+            ..ISSUE
+        };
+        assert_eq!(target(&[ISSUE, later]), (Some("1.4.1".into()), 0));
+        let split = Issue {
+            affected: "<1.2.0 || >=2.0.0 <2.1.0",
+            fix: Some(">=1.2.0 <2.0.0 || >=2.1.0"),
+            ..ISSUE
+        };
+        assert_eq!(target(&[split]), (Some("1.2.0".into()), 0));
+        let split = Issue {
+            affected: "<1.2.0 || >=2.0.0 <2.1.0",
+            fix: Some(">=1.2.0 <2.0.0 || >=2.1.0"),
+            ..ISSUE
+        };
+        let major = Issue {
+            id: 2,
+            affected: "<2.0.0",
+            fix: Some(">=2.0.0"),
+            ..ISSUE
+        };
+        assert_eq!(target(&[split, major]), (Some("2.1.0".into()), 0));
+    }
+
+    #[test]
+    fn an_issue_without_a_fix_is_counted_and_never_hidden() {
+        let open = Issue {
+            id: 2,
+            affected: "<=9.0.0",
+            fix: None,
+            ..ISSUE
+        };
+        assert_eq!(target(&[open]), (None, 1));
+        let open = Issue {
+            id: 2,
+            affected: "<=9.0.0",
+            fix: None,
+            ..ISSUE
+        };
+        assert_eq!(target(&[ISSUE, open]), (Some("1.2.0".into()), 1));
+    }
+
+    #[test]
+    fn a_range_can_suggest_a_version_and_says_so() {
+        let ranged = |installed| Issue {
+            installed,
+            affected: ">=1.0.0 <2.0.0",
+            fix: None,
+            ..ISSUE
+        };
+        for (installed, is_major) in [(Some("1.0.0"), Some(true)), (None, None)] {
+            let findings = [finding("left", &ranged(installed))];
+            let step = plan(&findings).remove(0);
+            let target = step.target.unwrap();
+            assert_eq!(target.version, "2.0.0");
+            assert_eq!(target.source, TargetSource::OutsideAffectedRange);
+            assert_eq!(target.is_major, is_major);
+        }
+        let findings = [finding("left", &ranged(Some("not-a-version")))];
+        assert_eq!(plan(&findings)[0].target.as_ref().unwrap().is_major, None);
+    }
+
+    #[test]
+    fn a_code_result_that_the_tool_calls_an_error_comes_before_a_warning() {
+        let code = |rule: &str, level: &str| {
+            let mut finding = finding(rule, &ISSUE);
+            finding.category = Category::SourceSecurity;
+            finding.severity = Severity::Unknown;
+            finding.rule_id = SafeText::new(rule);
+            finding.original_severity = Some(SafeText::new(level));
+            finding
+        };
+        let findings = [code("a", "level warning"), code("b", "level error")];
+        let steps = plan(&findings);
+        let subjects: Vec<_> = steps.iter().map(|step| step.subject.as_str()).collect();
+        assert_eq!(subjects, ["b", "a"]);
+        assert_eq!(steps[0].kind, StepKind::ReviewResult);
+    }
+
+    #[test]
+    fn urgent_steps_come_first_and_development_packages_later() {
+        let of = |severity, dependency_use| Issue {
+            severity,
+            dependency_use,
+            ..ISSUE
+        };
+        let findings = [
+            finding("tool", &of(Severity::Critical, DependencyUse::Development)),
+            finding("low", &of(Severity::Low, DependencyUse::Runtime)),
+            finding("high", &of(Severity::High, DependencyUse::Unknown)),
+            finding(
+                "%40a/worst",
+                &of(Severity::Critical, DependencyUse::Runtime),
+            ),
+        ];
+        let subjects: Vec<_> = plan(&findings).into_iter().map(|s| s.subject).collect();
+        assert_eq!(subjects, ["@a/worst", "high", "tool", "low"]);
+    }
+}

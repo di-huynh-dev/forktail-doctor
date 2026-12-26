@@ -6,7 +6,7 @@ use doctor_core::{
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
     model::{
-        Category, DependencyUse, Disposition, Finding, Revision, RevisionConfidence, RunId,
+        Category, DependencyUse, Disposition, Finding, Origin, Revision, RevisionConfidence, RunId,
         Severity,
     },
     providers::PROVIDERS,
@@ -177,6 +177,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
                 doctor_core::data_info::read_data_info(bytes.as_slice())
             })
             .transpose()?,
+        origin: Origin::Imported,
     };
     let name = input.to_string_lossy();
     let bytes = read_report(&input, &Limits::DEFAULT).map_err(|e| Failure::about(&name, e))?;
@@ -332,7 +333,7 @@ pub fn label(value: &impl serde::Serialize) -> String {
     }
 }
 
-fn describe_counts(counts: &Counts) -> String {
+pub fn describe_counts(counts: &Counts) -> String {
     format!(
         "critical {}, high {}, medium {}, low {}, info {}, unknown severity {}",
         counts.critical, counts.high, counts.medium, counts.low, counts.info, counts.unknown

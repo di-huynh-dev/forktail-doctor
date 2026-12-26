@@ -1,8 +1,8 @@
 # Forktail Doctor
 
-A local-first Rust library and CLI for reviewing security reports made by other tools. It keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It does not look for vulnerabilities itself.
+A local-first Rust library and CLI for reviewing security reports made by other tools. It can run the scanners you already have with one command, keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It has no detection rules of its own.
 
-It works offline and needs no account. The only network feature is an advisory lookup that stays off until you allow it.
+It works offline and needs no account. Two features use the network, `scan --online` and an advisory lookup. Both stay off until you allow them.
 
 ## Quick start
 
@@ -12,6 +12,7 @@ Install stable Rust with Cargo, then run these commands from the workspace root.
 cargo build --release --locked
 alias forktail-doctor="$PWD/target/release/forktail-doctor"
 
+forktail-doctor scan --project .
 forktail-doctor inspect .
 forktail-doctor import --project . --format sarif --input fixtures/sample.sarif
 forktail-doctor report --project . --latest --format json
@@ -25,13 +26,48 @@ forktail-doctor --help
 
 | Area | Reads reports | Uses a data provider | Finds issues itself |
 |---|---|---|---|
-| Dependencies | Yes | Only refreshes details of advisories it already knows | No |
-| Source security | Yes, SARIF | No | No |
-| Secrets | Yes, SARIF | No | No |
+| Dependencies | Yes, and can run `yarn audit` and `bun audit` | Only refreshes details of advisories it already knows | No |
+| Source security | Yes, SARIF, and can run Semgrep | No | No |
+| Secrets | Yes, SARIF, and can run Gitleaks | No | No |
 | Infrastructure | Yes, SARIF | No | No |
 | Containers | Yes, SARIF | No | No |
 
 The [scorecard](bench) measures how faithfully reports are read. Detection is listed there as not measured.
+
+## Scanning a project
+
+```sh
+forktail-doctor scan --project .
+forktail-doctor scan --project . --online
+forktail-doctor scan --project . --rules my-semgrep-rules --format json
+```
+
+`scan` runs the tools it finds on this computer, stores their results and answers five questions: how many issues are open, which packages or places they are in, what to do first, what was not scanned, and what changed since the previous scan.
+
+| Area | Tool | Needs `--online` |
+|---|---|---|
+| Dependencies in `yarn.lock` from Yarn 1 | `yarn audit` | Yes, sends package names and versions to the npm registry |
+| Dependencies in `bun.lock` | `bun audit` | Yes, sends package names and versions to the npm registry |
+| Secrets | Gitleaks 8.19 or later | No |
+| Source security | Semgrep | Only to download its default rules. `--rules` uses your own rules offline |
+
+Forktail Doctor does not install these tools. A tool that is missing, fails or runs longer than `--timeout` seconds (600 by default) is listed under Coverage and never counts as a passed check.
+
+What happens to your project:
+
+- The tools read a temporary copy in the data folder, which is removed when the scan ends. If the scan is interrupted, the copy stays until a later scan finds it more than a day old.
+- The copy holds the files that Git tracks or would add. Ignored files, such as a local `.env`, and earlier commits are not scanned.
+- Package audits get only the lockfile and the dependency lists of `package.json`, without its name and scripts. Project scripts are not run.
+- No package name is sent when a package comes from another registry, Git or a folder, or when `.npmrc`, `.yarnrc` or `bunfig.toml` in the project names another host.
+- Programs inside the project folder are never run.
+
+Workspaces, other lockfiles, containers and infrastructure files are not scanned yet. Lockfiles that are not supported are listed as gaps.
+
+The first steps are ordered by severity, with packages used only for development later. A suggested version is the lowest one that settles the issues with a known fix. `yarn audit` reports fixed versions. For `bun audit` the version comes from the affected range, so check that it exists.
+
+Findings with an accepted risk or a false positive decision are counted separately and return when they become more severe.
+
+Exit code 3 means that a critical issue is open. Exit code 4 means that dependencies, source or secrets were not scanned or a check failed. An unconfirmed or incomplete check does not change the exit code. Use [`gate`](#checking-a-change) for a release decision.
 
 ## Offline dependency inventory
 
