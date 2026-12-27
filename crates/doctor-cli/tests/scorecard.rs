@@ -6,9 +6,11 @@ use std::{
 };
 
 use aws_lc_rs::digest::{Context, SHA256};
+use doctor_core::detect::MATCHER;
 use serde_json::{Value, json};
 
 const REPEATS: usize = 3;
+const SCORING_UNIT: u64 = 2;
 const DOMAINS: [&str; 6] = [
     "container",
     "dependencies",
@@ -199,6 +201,7 @@ struct Detected {
     components: u64,
     right: u64,
     accounted: u64,
+    affected: u64,
     true_positive: u64,
     false_positive: u64,
     false_negative: u64,
@@ -207,6 +210,53 @@ struct Detected {
     unresolved_right: u64,
     invented: u64,
     false_clear: u64,
+}
+
+fn ids(group: &Value) -> BTreeSet<&str> {
+    let ids = group.as_array().into_iter().flatten();
+    ids.map(|id| id.as_str().unwrap()).collect()
+}
+
+fn find_partner(
+    group: usize,
+    links: &[Vec<usize>],
+    taken: &mut [Option<usize>],
+    tried: &mut BTreeSet<usize>,
+) -> bool {
+    for &other in &links[group] {
+        if !tried.insert(other) {
+            continue;
+        }
+        let is_free = match taken[other] {
+            None => true,
+            Some(holder) => find_partner(holder, links, taken, tried),
+        };
+        if is_free {
+            taken[other] = Some(group);
+            return true;
+        }
+    }
+    false
+}
+
+fn matched_groups(expected: &Value, found: &Value) -> (u64, u64, u64) {
+    let groups = |row: &Value| row.as_array().cloned().unwrap_or_default();
+    let (expected, found) = (groups(expected), groups(found));
+    let links: Vec<Vec<usize>> = expected
+        .iter()
+        .map(|group| {
+            let shares = |other: &Value| !ids(group).is_disjoint(&ids(other));
+            (0..found.len())
+                .filter(|index| shares(&found[*index]))
+                .collect()
+        })
+        .collect();
+    let mut taken = vec![None; found.len()];
+    let pairs = (0..expected.len())
+        .filter(|group| find_partner(*group, &links, &mut taken, &mut BTreeSet::new()))
+        .count();
+    let left = |all: usize| (all - pairs) as u64;
+    (pairs as u64, left(found.len()), left(expected.len()))
 }
 
 fn count_detected(total: &mut Detected, expected: &Value, actual: &Value) {
@@ -225,25 +275,25 @@ fn count_detected(total: &mut Detected, expected: &Value, actual: &Value) {
         total.accounted += u64::from(found.is_some());
         needs_attention |= row[2] != "not_affected";
         total.false_clear += u64::from(row[2] != "not_affected" && state == "not_affected");
+        let reported = found.as_ref().map_or(&Value::Null, |found| &found[3]);
+        let (matched, extra, missing) = matched_groups(&row[3], reported);
+        total.true_positive += matched;
+        total.false_positive += extra;
+        total.false_negative += missing;
         match row[2].as_str().unwrap() {
-            "affected" => {
-                total.true_positive += u64::from(is_right);
-                total.false_negative += u64::from(!is_right);
-            }
+            "affected" => total.affected += 1,
             "unresolved" => {
                 total.unresolved += 1;
                 total.unresolved_right += u64::from(is_right);
-                total.false_positive += u64::from(state == "affected");
             }
-            "not_affected" => {
-                total.true_negative += u64::from(is_right);
-                total.false_positive += u64::from(state == "affected");
-            }
+            "not_affected" => total.true_negative += u64::from(is_right),
             other => panic!("unknown label {other}"),
         }
     }
     total.invented += left.len() as u64;
-    total.false_positive += left.iter().filter(|row| row[2] == "affected").count() as u64;
+    for row in &left {
+        total.false_positive += matched_groups(&Value::Null, &row[3]).1;
+    }
     total.false_clear += u64::from(needs_attention && actual["code"] == 0);
 }
 
@@ -380,6 +430,10 @@ fn score(cases: &[Value]) -> Value {
     let ratio = |won: u64, of: u64| (of > 0).then(|| won as f64 / of as f64);
     let detection = json!({
         "ecosystem": "yarn_classic",
+        "matcher": MATCHER,
+        "scoring_unit": SCORING_UNIT,
+        "exact_rows": found.right,
+        "affected_components": found.affected,
         "precision": ratio(found.true_positive, found.true_positive + found.false_positive),
         "recall": ratio(found.true_positive, found.true_positive + found.false_negative),
         "true_positive": found.true_positive,
@@ -507,6 +561,7 @@ fn a_wrong_answer_lowers_the_detection_score() {
         components: 3,
         right: 3,
         accounted: 3,
+        affected: 1,
         true_positive: 1,
         true_negative: 1,
         unresolved: 1,
@@ -529,6 +584,29 @@ fn a_wrong_answer_lowers_the_detection_score() {
     assert_eq!((wrong.false_clear, wrong.invented), (3, 1));
     let other_issue = of(3, json!([["a", "1.0.0", "affected", [["Y"]]]]));
     assert_eq!(other_issue.false_negative, 1);
+}
+
+#[test]
+fn groups_are_matched_one_to_one_on_the_same_package() {
+    let of = |expected: Value, found: Value| matched_groups(&expected, &found);
+    let two = json!([["A"], ["B"]]);
+    assert_eq!(of(two.clone(), two.clone()), (2, 0, 0));
+    assert_eq!(of(json!([["A"]]), two.clone()), (1, 1, 0), "extra");
+    assert_eq!(of(two.clone(), json!([["B"]])), (1, 0, 1), "missing");
+    assert_eq!(of(json!([["A", "B"]]), two.clone()), (1, 1, 0), "split");
+    assert_eq!(of(two, json!([["A", "B"]])), (1, 0, 1), "merged");
+    let chain = of(json!([["A", "B"], ["A"]]), json!([["A"], ["B"]]));
+    assert_eq!(chain, (2, 0, 0));
+    let expected = json!([["a", "1.0.0", "affected", [["X"], ["Y"]]]]);
+    let mut total = Detected::default();
+    let found = json!({"code": 3, "rows": [["a", "1.0.0", "affected", [["X", "Z"]]]]});
+    count_detected(&mut total, &expected, &found);
+    let groups = (
+        total.true_positive,
+        total.false_positive,
+        total.false_negative,
+    );
+    assert_eq!((groups, total.right, total.accounted), ((1, 0, 1), 0, 1));
 }
 
 #[test]

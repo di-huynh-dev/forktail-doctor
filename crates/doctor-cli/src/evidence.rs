@@ -1,7 +1,7 @@
 use std::{collections::HashSet, fmt::Write, path::Path};
 
 use doctor_core::{
-    detect::{AdvisorySet, Detection, State},
+    detect::{AdvisorySet, Detection, MATCHER, State},
     evidence::{Counts, Evidence, Warning},
     impact,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
@@ -178,6 +178,7 @@ pub fn assess(args: &Args) -> Result<Outcome, Failure> {
         Outcome::json(&json!({
             "schema_version": SCHEMA_VERSION,
             "maturity": "preview",
+            "matcher": MATCHER,
             "is_complete": !found.has_gap(),
             "detection": found,
         }))?
