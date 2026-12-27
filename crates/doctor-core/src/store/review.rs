@@ -13,7 +13,10 @@ use crate::{
         SnapshotId,
     },
     policy::Policy,
-    review::{Change, Diff, ExpectedRevision, GateInput, GateReport, check_decision, diff, gate},
+    review::{
+        Change, Diff, ExpectedRevision, GateInput, GateReport, check_decision, diff, gate, slot,
+        stays_installed,
+    },
     store::{Store, damaged_record, storage_error, stored_name, to_json},
     text::SafeText,
 };
@@ -38,12 +41,42 @@ pub(super) struct GateRequest<'a> {
     pub scope: Option<&'a ExpectedScope>,
 }
 
+fn changes_of<'a>(
+    before: &Evidence,
+    latest: &'a [Evidence],
+    key: &str,
+) -> (Option<&'a Evidence>, Vec<Change>) {
+    let after = latest.iter().find(|run| slot(run) == slot(before));
+    let found = diff(
+        std::slice::from_ref(before),
+        after.map_or(&[], std::slice::from_ref),
+        &HashSet::new(),
+    );
+    let of_key = found.findings.iter();
+    let of_key = of_key.filter(|found| found.finding.key.value == key);
+    (after, of_key.map(|found| found.change).collect())
+}
+
 impl Store {
-    fn confirm_fix(&self, project: &ProjectId, key: &str) -> Result<Vec<RunId>> {
-        let mut latest = Vec::new();
-        for id in self.latest_runs(project)? {
-            latest.push(self.load_run(project, &id)?);
+    pub(super) fn is_still_installed(&self, project: &ProjectId, key: &str) -> Result<bool> {
+        let latest = self.latest_evidence(project)?;
+        for id in self.last_runs_with(project, key)? {
+            let before = self.load_run(project, &id)?;
+            let after = latest.iter().find(|run| slot(run) == slot(&before));
+            if after.is_some_and(|after| stays_installed(key, &before, after)) {
+                return Ok(true);
+            }
         }
+        Ok(false)
+    }
+
+    fn latest_evidence(&self, project: &ProjectId) -> Result<Vec<Evidence>> {
+        let runs = self.latest_runs(project)?;
+        runs.iter().map(|id| self.load_run(project, id)).collect()
+    }
+
+    fn confirm_fix(&self, project: &ProjectId, key: &str) -> Result<Vec<RunId>> {
+        let latest = self.latest_evidence(project)?;
         let lists_it = |run: &Evidence| run.findings().iter().any(|f| f.key.value == key);
         if latest.iter().any(lists_it) {
             return Err(Error::InvalidRecord(
@@ -53,28 +86,17 @@ impl Store {
         let mut confirmed_by = Vec::new();
         for id in self.last_runs_with(project, key)? {
             let before = self.load_run(project, &id)?;
-            let slot = |run: &Evidence| (run.run().producer.name.clone(), run.run().scope.clone());
-            let after = latest.iter().find(|run| slot(run) == slot(&before));
-            let found = diff(
-                std::slice::from_ref(&before),
-                after.map_or(&[], std::slice::from_ref),
-                &HashSet::new(),
-            );
-            let of_key: Vec<_> = found
-                .findings
-                .iter()
-                .filter(|f| f.finding.key.value == key)
-                .collect();
-            if of_key.iter().any(|f| f.change == Change::NoLongerMatched) {
+            let (after, changes) = changes_of(&before, &latest, key);
+            if changes.contains(&Change::NoLongerMatched) {
                 return Err(Error::InvalidRecord(
                     "the finding is gone because the advisory data changed, while the affected version is still installed. That is not a fix",
                 ));
             }
             let (Some(after), true) = (
                 after,
-                of_key
+                changes
                     .iter()
-                    .all(|found| found.change == Change::AbsentFromComparable),
+                    .all(|change| *change == Change::AbsentFromComparable),
             ) else {
                 return Err(Error::InvalidRecord(
                     "no later complete check of the same tool, scope and rules shows that this finding is gone. Scan again before you mark it as fixed",

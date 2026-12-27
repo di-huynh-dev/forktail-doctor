@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::Path};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use jiff::Timestamp;
 
@@ -249,6 +249,8 @@ fn build(
     context: &ImportContext<'_>,
 ) -> Result<Evidence> {
     let options = &context.options;
+    let installed = options.lockfile.as_ref();
+    let installed = installed.map(|lock| Arc::new(lock.versions()));
     let mut producer = parsed.producer;
     if producer.version.is_none() {
         producer.version = options.producer_version.as_deref().map(SafeText::new);
@@ -318,6 +320,7 @@ fn build(
         components: parsed.components,
         warnings: warnings.into_iter().collect(),
     })
+    .map(|evidence| evidence.with_installed(installed))
 }
 
 fn revision(reported: Option<&str>, stated: Option<&Revision>) -> Result<Option<Revision>> {

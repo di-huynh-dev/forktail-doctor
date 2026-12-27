@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
+    installed::Versions,
     inventory::Inventory,
     model::{Category, Completeness, Component, Coverage, Finding, Run, RunStatus, Severity},
     schema::SCHEMA_VERSION,
@@ -107,6 +108,8 @@ pub struct Evidence {
     counts: Counts,
     #[serde(skip)]
     compared: Option<Arc<Compared>>,
+    #[serde(skip)]
+    installed: Option<Arc<Versions>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +165,7 @@ impl Evidence {
             components,
             warnings,
             compared: None,
+            installed: None,
         })
     }
 
@@ -170,6 +174,23 @@ impl Evidence {
             compared: Some(Arc::new(compared)),
             ..self
         }
+    }
+
+    pub(crate) fn with_installed(self, installed: Option<Arc<Versions>>) -> Self {
+        Self { installed, ..self }
+    }
+
+    pub(crate) fn installed(&self) -> Option<&Arc<Versions>> {
+        self.installed.as_ref()
+    }
+
+    pub(crate) fn versions_of(&self, name: &str) -> Option<Vec<Option<&str>>> {
+        if let Some(compared) = &self.compared {
+            return Some(compared.inventory.versions_of(name).collect());
+        }
+        let installed = self.installed.as_ref()?;
+        let versions = installed.get(name).into_iter().flatten();
+        Some(versions.map(|version| Some(version.as_str())).collect())
     }
 
     pub fn compared(&self) -> Option<&Compared> {

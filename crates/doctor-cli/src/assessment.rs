@@ -113,13 +113,14 @@ pub fn add_advisories(args: &Args) -> Result<Outcome, Failure> {
     let mut desk = Desk::open(args)?;
     let (snapshot, outcome) = accept(args, &mut desk, "--file")?;
     let queued = desk.store.queue_assessments(&snapshot, outcome, desk.now)?;
+    let in_use = desk.store.current_advisories(snapshot.source.as_str())?;
+    let is_current = in_use.is_some_and(|in_use| in_use.id == snapshot.id);
     let age = snapshot.data().age(desk.now, Some(desk.now), limit);
     if as_json {
         return Outcome::json(&json!({
             "schema_version": SCHEMA_VERSION,
             "outcome": outcome,
-            "is_current": outcome != AttemptOutcome::Older
-                && desk.store.current_advisories(snapshot.source.as_str())?.as_ref() == Some(&snapshot),
+            "is_current": is_current,
             "snapshot": snapshot,
             "age": age,
             "queued": queued,
@@ -132,6 +133,9 @@ pub fn add_advisories(args: &Args) -> Result<Outcome, Failure> {
         AttemptOutcome::Older => "Accepted, but a newer file from this source stays in use\n",
         _ => "Accepted and now in use for this source\n",
     });
+    if outcome == AttemptOutcome::Known && !is_current {
+        text.push_str("Another file from this source stays in use\n");
+    }
     describe_snapshot(&mut text, &snapshot, Some(&age));
     if queued > 0 {
         let _ = writeln!(

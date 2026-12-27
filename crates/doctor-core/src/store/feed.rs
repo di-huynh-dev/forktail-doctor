@@ -1,5 +1,5 @@
 use jiff::{SignedDuration, Timestamp};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
 use crate::{
@@ -37,26 +37,30 @@ fn save_attempt(transaction: &Transaction<'_>, attempt: &Attempt) -> Result<()> 
     Ok(())
 }
 
+pub(super) fn current(connection: &Connection, source: &str) -> Result<Option<AdvisorySnapshot>> {
+    let found = records(
+        connection,
+        "SELECT s.record FROM current_advisories c JOIN advisory_snapshots s ON s.id = c.snapshot_id
+         WHERE c.source = ?1",
+        [source],
+    )?;
+    Ok(found.into_iter().next())
+}
+
 fn accept(
     transaction: &Transaction<'_>,
     offered: &AdvisorySnapshot,
     content: &ReportBytes,
 ) -> Result<(AdvisorySnapshot, AttemptOutcome)> {
     let source = offered.source.as_str();
-    let of = |sql: &str, value: &str| -> Result<Option<AdvisorySnapshot>> {
-        Ok(records(transaction, sql, [value])?.into_iter().next())
-    };
-    let known = of(
+    let known: Vec<AdvisorySnapshot> = records(
+        transaction,
         "SELECT record FROM advisory_snapshots WHERE id = ?1",
-        &offered.id,
+        [&offered.id],
     )?;
-    let current = of(
-        "SELECT s.record FROM current_advisories c JOIN advisory_snapshots s ON s.id = c.snapshot_id
-         WHERE c.source = ?1",
-        source,
-    )?;
+    let known = known.into_iter().next();
     if let Some(known) = known {
-        if current.is_some_and(|current| current.id == known.id) {
+        if current(transaction, source)?.is_some_and(|current| current.id == known.id) {
             transaction
                 .execute(
                     "UPDATE advisory_snapshots SET content = ?2 WHERE id = ?1",
@@ -66,13 +70,18 @@ fn accept(
         }
         return Ok((known, AttemptOutcome::Known));
     }
+    let of_source: Vec<AdvisorySnapshot> = records(
+        transaction,
+        "SELECT record FROM advisory_snapshots WHERE source = ?1",
+        [source],
+    )?;
     transaction
         .execute(
             "INSERT INTO advisory_snapshots (id, source, record, content) VALUES (?1, ?2, ?3, ?4)",
             params![offered.id, source, to_json(offered)?, content.as_slice()],
         )
         .map_err(storage_error)?;
-    if current.is_some_and(|current| offered.is_older_than(&current)) {
+    if of_source.iter().any(|known| offered.is_older_than(known)) {
         return Ok((offered.clone(), AttemptOutcome::Older));
     }
     transaction
@@ -131,13 +140,7 @@ impl Store {
     }
 
     pub fn current_advisories(&self, source: &str) -> Result<Option<AdvisorySnapshot>> {
-        let found = records(
-            &self.connection,
-            "SELECT s.record FROM current_advisories c JOIN advisory_snapshots s ON s.id = c.snapshot_id
-             WHERE c.source = ?1",
-            [source],
-        )?;
-        Ok(found.into_iter().next())
+        current(&self.connection, source)
     }
 
     pub fn advisory_snapshot(&self, id: &str) -> Result<Option<AdvisorySnapshot>> {

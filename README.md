@@ -234,6 +234,7 @@ forktail-doctor assessment --scope web
 - The digest must match the file. A file that is damaged or does not match is refused, the last usable file stays in use, and the failed attempt is listed by `advisories list`.
 - `published_at` can be left out. The age of the data is then unknown. Doctor never uses the time it received a file as the publication time.
 - Publication, acquisition and assessment times are kept apart. Reading the same content again does not make it newer.
+- A file that is older than one you supplied before is kept but not used. A file without a publication time replaces the one in use, and its age stays unknown until you supply a newer dated file.
 - `source`, `published_at` and `complete` are your statement. Doctor checks only the digest and the format.
 
 | Exit code of `assess --save` | Meaning |
@@ -267,9 +268,11 @@ forktail-doctor monitor run
 
 `monitor add-assessment` prints the source ID. A newer file makes Doctor compare the saved inventories again. It does not read the project files, so a changed lockfile needs a new `assess --save`. Each change says whether it comes from the inventory, the advisory data or the matcher. `monitor inbox` lists advisories that were added, corrected, withdrawn or left out of the new file.
 
-An issue that disappears because the advisory data changed is reported as no longer matched. It never counts as a verified fix, and neither does an issue that disappears while the lockfile stays the same.
+An issue that disappears because the advisory data changed is reported as no longer matched. It never counts as a verified fix. The same holds for reports of other tools that come with a lockfile: a fix is not verified while the affected version is still installed. Without a lockfile Doctor cannot check this, so add `--lockfile` to such imports.
 
-`status` and the dashboard show the last assessment, the last accepted file, the next due time and whether it is overdue. Doctor runs only when something starts `monitor run`, so the delay depends on how often you schedule it and how soon you supply new files. Doctor does not download advisory files.
+When an advisory is withdrawn, the earlier assessment of the same revision still lists it, so the gate stays inconclusive. Record a `false-positive` decision to settle it.
+
+`status` and the dashboard show the last reassessment, the last accepted file, the next due time and whether it is overdue. Doctor runs only when something starts `monitor run`, so the delay depends on how often you schedule it and how soon you supply new files. Doctor does not download advisory files.
 
 ## Supported reports
 

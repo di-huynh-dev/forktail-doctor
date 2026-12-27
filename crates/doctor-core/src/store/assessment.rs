@@ -1,4 +1,7 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use jiff::Timestamp;
 use rusqlite::{Connection, params};
@@ -11,16 +14,16 @@ use crate::{
     identity::digest_text,
     input::Limits,
     inventory::Inventory,
-    model::{Project, ProjectId, Revision, RunId, scope_name},
+    model::{Finding, Project, ProjectId, Revision, RunId, scope_name},
     policy::Policy,
-    review::{Cause, Change, diff},
+    review::{Cause, Change, ChangedFinding, diff},
     saved::{
         ChangedInput, DataEvent, OutcomeCounts, PRODUCER, SavedAssessment, Subject, Transition,
         evidence,
     },
     store::{
-        Store, damaged_record, mark_noted, review::records, save_project, save_run, storage_error,
-        to_json,
+        Store, damaged_record, feed::current, mark_noted, monitor::SourceKind, review::records,
+        save_project, save_run, storage_error, to_json,
     },
     text::SafeText,
 };
@@ -47,6 +50,16 @@ fn latest(
     Ok(found.into_iter().next())
 }
 
+fn check_in_use(connection: &Connection, snapshot: &AdvisorySnapshot) -> Result<()> {
+    let in_use = current(connection, snapshot.source.as_str())?;
+    if in_use.is_none_or(|in_use| in_use.id == snapshot.id) {
+        return Ok(());
+    }
+    Err(Error::Conflict(
+        "another advisory file from this source is in use, so this one was not compared. Use a newer file, or another source name for a separate comparison",
+    ))
+}
+
 fn data_event(
     change: Change,
     causes: &[Cause],
@@ -65,6 +78,10 @@ fn data_event(
     })
 }
 
+fn place_of(finding: &Finding) -> [Option<&str>; 2] {
+    [&finding.component, &finding.installed_version].map(|text| Some(text.as_ref()?.as_str()))
+}
+
 fn transitions(
     before: &Evidence,
     after: &Evidence,
@@ -76,9 +93,24 @@ fn transitions(
         std::slice::from_ref(after),
         seen,
     );
+    let mut listed: HashMap<_, HashSet<&str>> = HashMap::new();
+    for finding in after.findings() {
+        let ids = finding.advisories.iter().map(SafeText::as_str);
+        listed.entry(place_of(finding)).or_default().extend(ids);
+    }
+    let is_joined = |changed: &ChangedFinding| {
+        let finding = &changed.finding;
+        let listed = listed.get(&place_of(finding));
+        changed.change == Change::NoLongerMatched
+            && listed.is_some_and(|listed| {
+                let mut ids = finding.advisories.iter();
+                ids.any(|id| listed.contains(id.as_str()))
+            })
+    };
     let changed = found.findings.into_iter();
     changed
         .filter(|changed| changed.change != Change::Persistent || !changed.causes.is_empty())
+        .filter(|changed| !is_joined(changed))
         .map(|changed| {
             let finding = changed.finding;
             let package = finding.component.as_ref().map(|component| {
@@ -162,7 +194,7 @@ impl Store {
         Ok(found)
     }
 
-    fn stored_assessment(
+    pub(super) fn stored_assessment(
         &self,
         project: &ProjectId,
         id: &RunId,
@@ -192,12 +224,20 @@ impl Store {
         Ok(Some(saved))
     }
 
+    pub(super) fn last_assessment(
+        &self,
+        project: &ProjectId,
+        scope: &str,
+    ) -> Result<Option<SavedAssessment>> {
+        latest(&self.connection, project, scope)
+    }
+
     pub fn latest_assessment(
         &self,
         project: &ProjectId,
         scope: &str,
     ) -> Result<Option<SavedAssessment>> {
-        let Some(mut saved) = latest(&self.connection, project, scope)? else {
+        let Some(mut saved) = self.last_assessment(project, scope)? else {
             return Ok(None);
         };
         saved.fill(&*self.inventory(project, &saved.fingerprint)?);
@@ -222,7 +262,7 @@ impl Store {
         new: &NewAssessment<'_>,
     ) -> Result<(SavedAssessment, bool)> {
         let bytes = self.advisory_content(&new.snapshot.id)?;
-        let set = AdvisorySet::parse(&bytes, &Limits::DEFAULT)?;
+        let set = AdvisorySet::parse(&bytes, &Limits::DEFAULT, new.snapshot.acquired_at)?;
         self.save_assessment_with(project, new, &set)
     }
 
@@ -248,14 +288,7 @@ impl Store {
             known.fill(new.inventory);
             return Ok((known, false));
         }
-        if last.as_ref().is_some_and(|last| {
-            last.snapshot.source == new.snapshot.source
-                && new.snapshot.is_older_than(&last.snapshot)
-        }) {
-            return Err(Error::Conflict(
-                "this scope was already assessed with newer advisory data from the same source, so the older snapshot was not used",
-            ));
-        }
+        check_in_use(&self.connection, new.snapshot)?;
         let key = digest_text([
             FORMAT,
             project.id.as_str(),
@@ -281,7 +314,7 @@ impl Store {
             snapshot: new.snapshot,
             now: new.now,
         };
-        let found = set.assess(new.inventory);
+        let found = set.assess(new.inventory)?;
         let made = evidence(&subject, &found, previous.as_ref())?;
         let mut saved = SavedAssessment {
             id: id.clone(),
@@ -315,8 +348,13 @@ impl Store {
             saved.changed_inputs = changed_inputs(last, &saved);
             saved.transitions = transitions(previous, &made, &seen, set);
         }
+        let mut changes = saved.transitions.iter();
+        let has_news = new.is_reassessment
+            || changes.any(|change| change.causes.contains(&Cause::AdvisoryData))
+                && self.is_watched(&project.id, new.snapshot)?;
         self.write(|transaction| {
             save_project(transaction, project)?;
+            check_in_use(transaction, new.snapshot)?;
             let newest = latest(transaction, &project.id, scope.as_str())?;
             if newest.map(|newest| newest.id) != saved.previous {
                 return Err(Error::Conflict(
@@ -337,7 +375,7 @@ impl Store {
                 )
                 .map_err(storage_error)?;
             let seq = transaction.last_insert_rowid();
-            if new.is_reassessment {
+            if has_news {
                 mark_noted(transaction, seq, false)?;
             }
             save_run(transaction, seq, 0, &made)?;
@@ -362,6 +400,15 @@ impl Store {
         Ok((saved, true))
     }
 
+    fn is_watched(&self, project: &ProjectId, snapshot: &AdvisorySnapshot) -> Result<bool> {
+        let sources = self.sources()?;
+        Ok(sources.iter().any(|watched| {
+            let name = snapshot.source.as_str();
+            watched.project_id == *project
+                && matches!(&watched.source, SourceKind::Assessments { source } if source == name)
+        }))
+    }
+
     fn keys_of_slot(&self, project: &ProjectId, scope: &str) -> Result<HashSet<String>> {
         let mut statement = self
             .connection
@@ -384,8 +431,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        identity::sha256_hex, input::ReportBytes, model::Severity, review::Reason,
-        saved::SavedAssessment, yarn_lock::YarnLock,
+        feed::AttemptOutcome, identity::sha256_hex, input::ReportBytes, model::Severity,
+        review::Reason, saved::SavedAssessment, yarn_lock::YarnLock,
     };
 
     fn at(text: &str) -> Timestamp {
@@ -447,16 +494,25 @@ mod tests {
 
     impl Desk {
         fn snapshot(&mut self, content: &Value, time: Timestamp) -> AdvisorySnapshot {
+            self.offer(content, Some(time), time).0
+        }
+
+        fn offer(
+            &mut self,
+            content: &Value,
+            published: Option<Timestamp>,
+            time: Timestamp,
+        ) -> (AdvisorySnapshot, AttemptOutcome) {
             let content = content.to_string();
             let info = json!({"schema_version": 1, "source": "local", "format": "osv-json",
                 "ecosystem": "npm", "sha256": sha256_hex(content.as_bytes()), "complete": true,
-                "published_at": time});
+                "published_at": published});
             let found = self.store.accept_advisories(
                 Ok(bytes(&info.to_string())),
                 Ok(bytes(&content)),
                 time,
             );
-            found.unwrap().0
+            found.unwrap()
         }
 
         fn assess(
@@ -644,6 +700,89 @@ mod tests {
             .unwrap();
         assert_eq!(latest.map(|latest| latest.id), Some(back.id));
         assert_eq!(desk.rows("inventories"), 2);
+    }
+
+    #[test]
+    fn data_of_unknown_age_does_not_let_older_data_back_in() {
+        let mut desk = desk();
+        let left = inventory(&[("left", Some("1.5.0"))]);
+        let set = json!([advisory("GHSA-aaaa-aaaa-aaaa", &[], "2.0.0")]);
+        desk.snapshot(&set, at("02T00:00"));
+        let (unknown, outcome) = desk.offer(&json!([]), None, at("02T01:00"));
+        assert_eq!(outcome, AttemptOutcome::Accepted);
+        let old = json!([advisory("GHSA-aaaa-aaaa-bbbb", &[], "1.0.0")]);
+        let (old, outcome) = desk.offer(&old, Some(at("01T20:00")), at("02T02:00"));
+        assert_eq!(outcome, AttemptOutcome::Older);
+        let current = desk.store.current_advisories("local").unwrap();
+        assert_eq!(current.map(|current| current.id), Some(unknown.id.clone()));
+        assert!(matches!(
+            desk.assess(&left, &old, at("02T03:00")),
+            Err(Error::Conflict(_))
+        ));
+        desk.assess(&left, &unknown, at("02T03:00")).unwrap();
+    }
+
+    #[test]
+    fn a_new_package_is_not_blamed_on_unrelated_data() {
+        let mut desk = desk();
+        let bad = advisory("GHSA-aaaa-aaaa-aaaa", &[], "2.0.0");
+        let first = desk.snapshot(&json!([bad]), at("01T00:00"));
+        let old = inventory(&[("left", Some("2.0.0"))]);
+        desk.assess(&old, &first, at("01T01:00")).unwrap();
+        let mut other = advisory("GHSA-aaaa-aaaa-bbbb", &[], "2.0.0");
+        other["affected"][0]["package"]["name"] = json!("other");
+        let second = desk.snapshot(&json!([bad, other]), at("02T00:00"));
+        let new = inventory(&[("left", Some("1.5.0"))]);
+        let (saved, _) = desk.assess(&new, &second, at("02T01:00")).unwrap();
+        assert_eq!(saved.transitions.len(), 1);
+        assert_eq!(saved.transitions[0].change, Change::New);
+        assert_eq!(saved.transitions[0].causes, [Cause::Inventory]);
+        assert_eq!(saved.transitions[0].data_event, None);
+    }
+
+    #[test]
+    fn a_range_that_moves_to_another_installed_version_is_two_data_changes() {
+        let mut desk = desk();
+        let id = "GHSA-aaaa-aaaa-aaaa";
+        let first = desk.snapshot(&json!([advisory(id, &[], "1.4.1")]), at("01T00:00"));
+        let both = inventory(&[("left", Some("1.4.0")), ("left", Some("1.5.0"))]);
+        desk.assess(&both, &first, at("01T01:00")).unwrap();
+        let mut moved = advisory(id, &[], "2.0.0");
+        moved["affected"][0]["ranges"][0]["events"][0] = json!({"introduced": "1.4.1"});
+        let second = desk.snapshot(&json!([moved]), at("02T00:00"));
+        let (saved, _) = desk.assess(&both, &second, at("02T01:00")).unwrap();
+        let mut found: Vec<_> = saved
+            .transitions
+            .iter()
+            .map(|t| {
+                let version = t.version.as_ref().unwrap().to_string();
+                (version, t.change, t.causes.clone())
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        let data = vec![Cause::AdvisoryData];
+        assert_eq!(
+            found,
+            [
+                ("1.4.0".into(), Change::NoLongerMatched, data.clone()),
+                ("1.5.0".into(), Change::New, data)
+            ]
+        );
+    }
+
+    #[test]
+    fn advisories_that_become_aliases_are_not_reported_as_gone() {
+        let mut desk = desk();
+        let (a, b) = ("GHSA-aaaa-aaaa-aaaa", "GHSA-aaaa-aaaa-bbbb");
+        let apart = json!([advisory(a, &[], "2.0.0"), advisory(b, &[], "2.0.0")]);
+        let first = desk.snapshot(&apart, at("01T00:00"));
+        let left = inventory(&[("left", Some("1.5.0"))]);
+        desk.assess(&left, &first, at("01T01:00")).unwrap();
+        let joined = json!([advisory(a, &[b], "2.0.0"), advisory(b, &[a], "2.0.0")]);
+        let second = desk.snapshot(&joined, at("02T00:00"));
+        let (saved, _) = desk.assess(&left, &second, at("02T01:00")).unwrap();
+        assert_eq!(saved.counts.affected, 1);
+        assert_eq!(saved.transitions, []);
     }
 
     #[test]

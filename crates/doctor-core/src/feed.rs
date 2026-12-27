@@ -113,7 +113,7 @@ impl AdvisorySnapshot {
                 "the snapshot description gives a publication time in the future",
             ));
         }
-        let advisories = AdvisorySet::parse(content, &Limits::DEFAULT)?.len();
+        let advisories = AdvisorySet::parse(content, &Limits::DEFAULT, now)?.len();
         let id = digest_text([info.source.as_str(), &info.sha256]);
         Ok(Self {
             id: format!("adv-{}", &id[..16]),
@@ -130,10 +130,8 @@ impl AdvisorySnapshot {
     }
 
     pub fn is_older_than(&self, other: &Self) -> bool {
-        match (self.published_at, other.published_at) {
-            (Some(own), Some(other)) => own < other,
-            _ => self.acquired_at < other.acquired_at,
-        }
+        let times = self.published_at.zip(other.published_at);
+        times.is_some_and(|(own, other)| own < other)
     }
 
     pub fn data(&self) -> AdvisoryData {

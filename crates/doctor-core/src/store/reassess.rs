@@ -8,8 +8,8 @@ use crate::{
     detect::AdvisorySet,
     feed::{AdvisorySnapshot, Attempt, AttemptOutcome},
     input::Limits,
-    model::{JobState, ProjectId, RunId, Severity, SourceId},
-    review::Change,
+    model::{JobState, Project, ProjectId, RunId, Severity, SourceId},
+    review::{Cause, Change},
     saved::{DataEvent, SavedAssessment, Transition},
     store::{
         NewAssessment, Store, damaged_record,
@@ -55,7 +55,7 @@ pub struct Monitoring {
 fn event_of(change: &Transition) -> Option<NoticeEvent> {
     let is_critical = change.severity == Severity::Critical;
     match (change.change, change.data_event) {
-        (Change::New, _) if is_critical => Some(NoticeEvent::NewCritical),
+        (Change::New | Change::Worsened, _) if is_critical => Some(NoticeEvent::NewCritical),
         (Change::Reopened, _) if is_critical => Some(NoticeEvent::ReopenedCritical),
         (Change::New | Change::Reopened, _) => Some(NoticeEvent::AdvisoryAdded),
         (_, Some(DataEvent::Withdrawn)) => Some(NoticeEvent::AdvisoryWithdrawn),
@@ -94,7 +94,7 @@ impl Store {
             .prepare(
                 "SELECT a.run_id FROM assessments a JOIN runs r ON r.id = a.run_id
                     JOIN imports i ON i.seq = r.import_seq
-                 WHERE a.project_id = ?1 AND a.reassessed = 1 AND i.noted = 0 ORDER BY i.seq",
+                 WHERE a.project_id = ?1 AND i.noted = 0 ORDER BY i.seq",
             )
             .map_err(storage_error)?;
         let rows = statement
@@ -108,9 +108,12 @@ impl Store {
         let mut added = 0;
         for id in self.undelivered(project)? {
             let saved = self
-                .assessment(project, &id)?
+                .stored_assessment(project, &id)?
                 .ok_or_else(|| damaged_record(()))?;
-            for change in &saved.transitions {
+            let changes = saved.transitions.iter().filter(|change| {
+                saved.is_reassessment || change.causes.contains(&Cause::AdvisoryData)
+            });
+            for change in changes {
                 let Some(event) = event_of(change) else {
                     continue;
                 };
@@ -167,35 +170,27 @@ impl Store {
             });
         };
         let bytes = self.advisory_content(&snapshot.id)?;
-        let set = AdvisorySet::parse(&bytes, &Limits::DEFAULT)?;
+        let set = AdvisorySet::parse(&bytes, &Limits::DEFAULT, snapshot.acquired_at)?;
         let (mut added, mut known, mut other) = (0, 0, 0);
+        let mut failure = None;
         for scope in self.assessed_scopes(&project.id)? {
             if !self.is_running(job.number)? {
                 break;
             }
-            let Some(last) = self.latest_assessment(&project.id, &scope)? else {
-                continue;
-            };
-            if last.snapshot.source != snapshot.source {
-                other += 1;
-                continue;
-            }
-            let inventory = self.inventory(&project.id, &last.fingerprint)?;
-            let new = NewAssessment {
-                scope: &scope,
-                revision: last.revision.clone(),
-                inventory: &inventory,
-                snapshot: &snapshot,
-                is_reassessment: true,
-                now,
-            };
-            match self.save_assessment_with(&project, &new, &set)? {
-                (_, true) => added += 1,
-                (_, false) => known += 1,
+            match self.reassess_scope(&project, &scope, &snapshot, &set, now) {
+                Ok(Some(true)) => added += 1,
+                Ok(Some(false)) => known += 1,
+                Ok(None) => other += 1,
+                Err(error) => failure = failure.or(Some((scope, error))),
             }
         }
         notices += self.deliver_assessments(&project.id, now)?;
-        let (state, detail) = if added + known == 0 {
+        let (state, detail) = if let Some((scope, error)) = failure {
+            (
+                JobState::Failed,
+                format!("{added} scopes reassessed with new data. {scope} failed: {error}"),
+            )
+        } else if added + known == 0 {
             (
                 JobState::Failed,
                 "No saved assessment uses this source. Save one with assess --save".into(),
@@ -213,6 +208,33 @@ impl Store {
             observed_at: (added > 0).then_some(now),
             ..Finished::new(state, detail)
         })
+    }
+
+    fn reassess_scope(
+        &mut self,
+        project: &Project,
+        scope: &str,
+        snapshot: &AdvisorySnapshot,
+        set: &AdvisorySet,
+        now: Timestamp,
+    ) -> Result<Option<bool>> {
+        let last = self
+            .last_assessment(&project.id, scope)?
+            .ok_or_else(|| damaged_record(()))?;
+        if last.snapshot.source != snapshot.source {
+            return Ok(None);
+        }
+        let inventory = self.inventory(&project.id, &last.fingerprint)?;
+        let new = NewAssessment {
+            scope,
+            revision: last.revision,
+            inventory: &inventory,
+            snapshot,
+            is_reassessment: true,
+            now,
+        };
+        let (_, is_new) = self.save_assessment_with(project, &new, set)?;
+        Ok(Some(is_new))
     }
 
     fn job_time(
@@ -341,7 +363,6 @@ mod tests {
         identity::sha256_hex,
         input::ReportBytes,
         inventory::Inventory,
-        model::Project,
         schedule::{Repeat, Schedule},
         store::Digest,
         yarn_lock::YarnLock,
@@ -463,7 +484,7 @@ mod tests {
         let mut desk = Desk::new();
         let id = "GHSA-aaaa-bbbb-0001";
         let mut withdrawn = advisory(id, "1.2.1");
-        withdrawn["withdrawn"] = json!("2026-06-05T00:00:00Z");
+        withdrawn["withdrawn"] = json!("2026-06-03T12:00:00Z");
         let a = desk
             .offer(&json!([]), Some(at("01T00:00")), at("01T00:10"))
             .unwrap();
@@ -531,6 +552,82 @@ mod tests {
         assert_eq!(desk.trigger(at("02T02:00")), 0);
         assert_eq!(desk.events(), [NoticeEvent::AdvisoryAdded; 2]);
         assert_eq!(desk.watch(at("02T02:00")).undelivered, 0);
+    }
+
+    #[test]
+    fn a_direct_assessment_leaves_the_news_for_the_inbox() {
+        let mut desk = Desk::new();
+        let a = desk
+            .offer(&json!([]), Some(at("01T00:00")), at("01T00:10"))
+            .unwrap();
+        desk.start(&a, at("01T00:20"));
+        let set = json!([advisory("GHSA-aaaa-bbbb-0001", "2.0.0")]);
+        let b = desk
+            .offer(&set, Some(at("02T00:00")), at("02T00:10"))
+            .unwrap();
+        desk.start(&b, at("02T00:20"));
+        assert_eq!(desk.trigger(at("02T01:00")), 1);
+        assert_eq!(desk.trigger(at("02T02:00")), 0);
+        assert_eq!(desk.events(), [NoticeEvent::AdvisoryAdded]);
+    }
+
+    #[test]
+    fn one_damaged_scope_does_not_stop_the_others() {
+        let mut desk = Desk::new();
+        let a = desk
+            .offer(&json!([]), Some(at("01T00:00")), at("01T00:10"))
+            .unwrap();
+        desk.start(&a, at("01T00:20"));
+        let other = YarnLock::inventory_with_gaps(
+            &bytes("# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.6.0\"\n"),
+            &bytes(r#"{"dependencies": {"left": "^1.0.0"}}"#),
+            &Limits::DEFAULT,
+        )
+        .unwrap();
+        let new = NewAssessment {
+            scope: "api",
+            revision: None,
+            inventory: &other,
+            snapshot: &a,
+            is_reassessment: false,
+            now: at("01T00:20"),
+        };
+        desk.store.save_assessment(&desk.project, &new).unwrap();
+        desk.store
+            .connection
+            .execute(
+                "UPDATE inventories SET record = '{}' WHERE fingerprint = ?1",
+                [other.fingerprint()],
+            )
+            .unwrap();
+        desk.store.inventories.borrow_mut().clear();
+        let set = json!([advisory("GHSA-aaaa-bbbb-0001", "2.0.0")]);
+        desk.offer(&set, Some(at("02T00:00")), at("02T00:10"))
+            .unwrap();
+        desk.store.enqueue_due(at("02T01:00")).unwrap();
+        let reports = desk.store.run_jobs(at("02T01:00"), &Offline, None).unwrap();
+        assert!(
+            reports
+                .iter()
+                .any(|report| report.state == JobState::Failed)
+        );
+        assert_eq!(desk.events(), [NoticeEvent::AdvisoryAdded]);
+    }
+
+    #[test]
+    fn a_problem_that_becomes_critical_is_a_critical_notice() {
+        let mut desk = Desk::new();
+        let mut record = advisory("GHSA-aaaa-bbbb-0001", "2.0.0");
+        record["database_specific"]["severity"] = json!("LOW");
+        let a = desk
+            .offer(&json!([record]), Some(at("01T00:00")), at("01T00:10"))
+            .unwrap();
+        desk.start(&a, at("01T00:20"));
+        record["database_specific"]["severity"] = json!("CRITICAL");
+        desk.offer(&json!([record]), Some(at("02T00:00")), at("02T00:10"))
+            .unwrap();
+        desk.trigger(at("02T01:00"));
+        assert_eq!(desk.events(), [NoticeEvent::NewCritical]);
     }
 
     #[test]

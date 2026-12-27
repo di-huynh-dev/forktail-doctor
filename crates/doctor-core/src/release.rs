@@ -63,6 +63,8 @@ pub struct FixProgress {
     pub waiting_for_deployment: bool,
     #[serde(default)]
     pub still_reported: bool,
+    #[serde(default)]
+    pub still_installed: bool,
     pub links: Vec<String>,
 }
 
@@ -457,6 +459,8 @@ pub fn to_markdown(passport: &Passport) -> String {
                     ", waiting for deployment"
                 } else if fix.still_reported {
                     ", still reported by the evidence"
+                } else if fix.still_installed {
+                    ", no longer reported, but the affected version is still installed"
                 } else {
                     ""
                 };

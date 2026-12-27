@@ -49,7 +49,8 @@ impl Desk {
             .arg(self.data.path())
             .output()
             .unwrap();
-        let text = String::from_utf8(output.stdout).unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        let text = String::from_utf8(text).unwrap();
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         (output.status.code(), value)
     }
@@ -376,4 +377,156 @@ fn a_later_file_reassesses_the_saved_inventory_without_the_project_files() {
         text.as_str().unwrap().contains("Last reassessment"),
         "{text}"
     );
+}
+
+fn finding_id(desk: &Desk) -> String {
+    let (_, listed) = desk.run(&["findings", "--format", "json"]);
+    let id = listed["findings"][0]["finding"]["id"].as_str();
+    id.unwrap_or_else(|| panic!("{listed}")).to_owned()
+}
+
+#[test]
+fn a_fix_is_not_shown_as_verified_when_only_the_data_changed() {
+    let desk = Desk::new();
+    desk.snapshot(&json!([advisory("CRITICAL", "2.0.0")]), Some(2), true);
+    desk.save();
+    let id = finding_id(&desk);
+    let fix = ["fix", "--finding", &id, "--revision", SHA, "--stage"];
+    let place = ["--environment", "prod"];
+    assert_eq!(desk.run(&[&fix[..], &["merged"]].concat()).0, Some(0));
+    let proof = [&fix[..], &["verified-in-environment"], &place].concat();
+    assert_eq!(desk.run(&proof).0, Some(0));
+    let deployed = [
+        "deployment",
+        "--status",
+        "succeeded",
+        "--at",
+        "2026-01-02T00:00:00Z",
+        "--revision",
+        SHA,
+        "--provider",
+        "ci",
+    ];
+    assert_eq!(desk.run(&[&deployed[..], &place].concat()).0, Some(0));
+    let show = |desk: &Desk| {
+        let (_, found) = desk.run(&["fixes", "--environment", "prod", "--format", "json"]);
+        found["fixes"][0].clone()
+    };
+    assert_eq!(show(&desk)["still_reported"], true);
+    desk.snapshot(&json!([]), Some(1), true);
+    assert_eq!(desk.save().0, Some(0));
+    let fix = show(&desk);
+    assert_eq!(fix["state"], "deployed", "{fix}");
+    assert_eq!(fix["still_installed"], true);
+    desk.lock(
+        "left@^2.0.0:\n  version \"2.0.0\"\n\n",
+        json!({"dependencies": {"left": "^2.0.0"}}),
+    );
+    assert_eq!(desk.save().0, Some(0));
+    let fix = show(&desk);
+    assert_eq!(fix["state"], "verified_in_environment", "{fix}");
+    assert_eq!(fix["still_installed"], false);
+}
+
+#[test]
+fn an_imported_report_does_not_verify_a_fix_while_the_version_stays_installed() {
+    let line = |kind: &str, data: Value| format!("{}\n", json!({"type": kind, "data": data}));
+    let summary = |high: u32| {
+        let counts = json!({"info": 0, "low": 0, "moderate": 0, "high": high, "critical": 0});
+        line(
+            "auditSummary",
+            json!({"vulnerabilities": counts, "totalDependencies": 1}),
+        )
+    };
+    let advisory = json!({"id": 1, "module_name": "left", "severity": "high", "title": "Synthetic",
+        "url": "https://github.com/advisories/GHSA-aaaa-bbbb-0001", "vulnerable_versions": "<2.0.0",
+        "patched_versions": ">=2.0.0", "findings": [{"version": "1.5.0", "paths": ["left"]}]});
+    let found =
+        json!({"resolution": {"id": 1, "path": "left", "dev": false}, "advisory": advisory});
+    let bad = format!("{}{}", line("auditAdvisory", found), summary(1));
+    let import = |desk: &Desk, report: &str, at: &str| {
+        desk.write("audit.jsonl", report);
+        let (code, found) = desk.run(&[
+            "import",
+            "--format",
+            "yarn-audit",
+            "--input",
+            "audit.jsonl",
+            "--lockfile",
+            "yarn.lock",
+            "--confirm-complete",
+            "--ruleset",
+            "audit",
+            "--observed-at",
+            at,
+            "--output",
+            "json",
+        ]);
+        assert_eq!(code, Some(0), "{found}");
+    };
+    let desk = Desk::new();
+    import(&desk, &bad, "2026-01-01T00:00:00Z");
+    let id = finding_id(&desk);
+    let words = [
+        "decide",
+        "--finding",
+        &id,
+        "--reason",
+        "Gone",
+        "--disposition",
+        "verified-fixed",
+    ];
+    desk.lock(
+        LEFT,
+        json!({"version": "2.0.0", "dependencies": {"left": "^1.0.0"}}),
+    );
+    import(&desk, &summary(0), "2026-01-02T00:00:00Z");
+    let (code, said) = desk.run(&words);
+    assert_eq!(code, Some(2), "{said}");
+    desk.lock(
+        &format!("{LEFT}other@^1.0.0:\n  version \"1.0.0\"\n\n"),
+        json!({"dependencies": {"left": "^1.0.0", "other": "^1.0.0"}}),
+    );
+    import(
+        &desk,
+        &summary(0).replace(":1}", ":2}"),
+        "2026-01-03T00:00:00Z",
+    );
+    let (code, said) = desk.run(&words);
+    assert_eq!(code, Some(2), "{said}");
+    desk.lock(
+        "left@^2.0.0:\n  version \"2.0.0\"\n\n",
+        json!({"dependencies": {"left": "^2.0.0"}}),
+    );
+    import(&desk, &summary(0), "2026-01-04T00:00:00Z");
+    let (code, said) = desk.run(&words);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_withdrawal_needs_a_decision_before_the_same_revision_passes() {
+    let desk = Desk::new();
+    desk.allow();
+    desk.snapshot(&json!([advisory("CRITICAL", "2.0.0")]), Some(2), true);
+    desk.save();
+    let id = finding_id(&desk);
+    let mut gone = advisory("CRITICAL", "2.0.0");
+    gone["withdrawn"] = json!("2026-01-01T00:00:00Z");
+    desk.snapshot(&json!([gone]), Some(1), true);
+    assert_eq!(desk.save().0, Some(0));
+    let (code, report) = desk.gate();
+    assert_eq!(code, Some(4), "{report}");
+    assert_eq!(codes(&report, "gaps"), ["reports_disagree"]);
+    let words = [
+        "decide",
+        "--finding",
+        &id,
+        "--reason",
+        "Withdrawn",
+        "--disposition",
+        "false-positive",
+    ];
+    assert_eq!(desk.run(&words).0, Some(0));
+    let (code, report) = desk.gate();
+    assert_eq!(code, Some(0), "{report}");
 }

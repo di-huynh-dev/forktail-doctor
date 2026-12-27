@@ -183,9 +183,9 @@ pub struct Diff {
     pub findings: Vec<ChangedFinding>,
 }
 
-type Slot<'a> = (&'a str, &'a str);
+pub(crate) type Slot<'a> = (&'a str, &'a str);
 
-fn slot(evidence: &Evidence) -> Slot<'_> {
+pub(crate) fn slot(evidence: &Evidence) -> Slot<'_> {
     (
         evidence.run().producer.name.as_str(),
         evidence.run().scope.as_str(),
@@ -259,7 +259,11 @@ struct Pairs<'a> {
     certain: bool,
 }
 
-fn pair<'a>(head: &[&'a Finding], base: &[&'a Finding]) -> Pairs<'a> {
+fn pair<'a>(
+    head: &[&'a Finding],
+    base: &[&'a Finding],
+    can_replace: impl Fn(&Finding, &Finding) -> bool,
+) -> Pairs<'a> {
     let mut left: Vec<_> = base.to_vec();
     let mut kept: Vec<(&Finding, Option<&Finding>)> = Vec::new();
     let mut unmatched = Vec::new();
@@ -274,10 +278,13 @@ fn pair<'a>(head: &[&'a Finding], base: &[&'a Finding]) -> Pairs<'a> {
         }
     }
     let single = head.len() <= 1 && base.len() <= 1;
-    let certain = single || unmatched.is_empty() && !head.is_empty();
+    let is_apart = |finding: &&Finding| {
+        !base.is_empty() && !base.iter().any(|before| can_replace(finding, before))
+    };
+    let certain = single || unmatched.iter().all(is_apart) && !head.is_empty();
     for finding in unmatched {
-        let before = (!left.is_empty()).then(|| left.remove(0));
-        kept.push((finding, before));
+        let before = left.iter().position(|before| can_replace(finding, before));
+        kept.push((finding, before.map(|index| left.remove(index))));
     }
     Pairs {
         kept,
@@ -308,13 +315,14 @@ fn package_of(finding: &Finding) -> Option<String> {
     Some(name.replacen("%40", "@", 1))
 }
 
-fn is_still_affected(finding: &Finding, reported: &[&Finding], head: &Compared) -> bool {
+fn is_still_affected(finding: &Finding, reported: &[&Finding], head: &Evidence) -> Option<bool> {
     let Some(name) = package_of(finding) else {
-        return true;
+        return head.compared().map(|_| true);
     };
     let range = finding.affected_range.as_ref();
     let range = range.filter(|range| !range.is_truncated());
-    head.inventory.versions_of(&name).any(|version| {
+    let versions = head.versions_of(&name)?;
+    Some(versions.into_iter().any(|version| {
         let Some(version) = version else {
             return true;
         };
@@ -324,7 +332,7 @@ fn is_still_affected(finding: &Finding, reported: &[&Finding], head: &Compared) 
         });
         !is_reported
             && range.is_none_or(|range| is_in_range(range.as_str(), version) != Some(false))
-    })
+    }))
 }
 
 fn is_unresolved(finding: &Finding, head: &Compared) -> bool {
@@ -341,17 +349,34 @@ fn is_explained_by_data(
     if ruleset_change(base, head).is_some() || head.run().status == RunStatus::Failed {
         return false;
     }
-    match (base.compared(), head.compared()) {
-        (Some(_), Some(head)) => {
-            is_still_affected(finding, reported, head) && !is_unresolved(finding, head)
-        }
-        _ => {
-            let digests = [base, head].map(|run| run.run().lockfile_digest.as_ref());
-            digests[0].is_some()
-                && digests[0] == digests[1]
-                && head.run().status == RunStatus::Complete
-        }
+    if let (Some(_), Some(compared)) = (base.compared(), head.compared()) {
+        return is_still_affected(finding, reported, head) == Some(true)
+            && !is_unresolved(finding, compared);
     }
+    let digests = [base, head].map(|run| run.run().lockfile_digest.as_ref());
+    let is_same_lockfile = digests[0].is_some() && digests[0] == digests[1];
+    let is_dependency = finding.category == Category::Dependencies;
+    head.run().status == RunStatus::Complete
+        && (is_same_lockfile
+            || is_dependency && is_still_affected(finding, reported, head) == Some(true))
+}
+
+pub(crate) fn stays_installed(key: &str, base: &Evidence, head: &Evidence) -> bool {
+    let digests = [base, head].map(|run| run.run().lockfile_digest.as_ref());
+    let is_same_lockfile = digests[0].is_some() && digests[0] == digests[1];
+    let is_dependency =
+        |finding: &&Finding| finding.key.value == key && finding.category == Category::Dependencies;
+    let mut findings = base.findings().iter().filter(is_dependency);
+    findings.any(|finding| is_same_lockfile || is_still_affected(finding, &[], head) == Some(true))
+}
+
+fn can_replace(after: &Finding, before: &Finding, base: &Evidence, head: &Evidence) -> bool {
+    let is_listed = |finding: &Finding, run: &Evidence| {
+        let name = package_of(finding)?;
+        let version = finding.installed_version.as_ref()?.as_str();
+        Some(run.versions_of(&name)?.contains(&Some(version)))
+    };
+    is_listed(after, base) != Some(true) && is_listed(before, head) != Some(true)
 }
 
 fn causes(
@@ -389,6 +414,7 @@ fn causes(
         Change::NoLongerMatched => return vec![Cause::AdvisoryData],
         Change::Unverified => return from_matcher.then_some(Cause::Matcher).into_iter().collect(),
     };
+    let is_installed_since = before.is_none() && from_inventory;
     let has_new_facts = before.is_none_or(|before| {
         (
             before.severity,
@@ -402,8 +428,14 @@ fn causes(
     });
     [
         (from_inventory, Cause::Inventory),
-        (from_data && has_new_facts, Cause::AdvisoryData),
-        (from_matcher && has_new_facts, Cause::Matcher),
+        (
+            from_data && has_new_facts && !is_installed_since,
+            Cause::AdvisoryData,
+        ),
+        (
+            from_matcher && has_new_facts && !is_installed_since,
+            Cause::Matcher,
+        ),
     ]
     .into_iter()
     .filter_map(|(applies, cause)| applies.then_some(cause))
@@ -432,7 +464,9 @@ pub fn diff(base: &[Evidence], head: &[Evidence], seen_before: &HashSet<String>)
         for (key, group) in by_key(run) {
             let known = before.as_ref().and_then(|keys| keys.get(key));
             let known = known.map_or(&[][..], Vec::as_slice);
-            let pairs = pair(&group, known);
+            let pairs = pair(&group, known, |after, before| {
+                earlier.is_none_or(|base| can_replace(after, before, base, run))
+            });
             for (finding, before) in pairs.kept {
                 let change = match before {
                     Some(before) if is_worse(finding, before) => Change::Worsened,
@@ -452,7 +486,9 @@ pub fn diff(base: &[Evidence], head: &[Evidence], seen_before: &HashSet<String>)
         let keys = after.map(by_key).unwrap_or_default();
         for (key, group) in by_key(run) {
             let remaining = keys.get(key).map_or(&[][..], Vec::as_slice);
-            let pairs = pair(remaining, &group);
+            let pairs = pair(remaining, &group, |later, before| {
+                after.is_none_or(|head| can_replace(later, before, run, head))
+            });
             let ambiguous = !pairs.certain && !remaining.is_empty();
             for finding in pairs.gone {
                 let reason = incomparable.or(ambiguous.then_some(Reason::AmbiguousMatch));

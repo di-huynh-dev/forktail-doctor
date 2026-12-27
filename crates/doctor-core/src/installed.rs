@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use crate::{inventory::InventorySummary, model::DependencyUse};
 
@@ -18,7 +21,19 @@ pub(crate) struct Package {
     pub brought_in_by: Option<Arc<str>>,
 }
 
+pub(crate) type Versions = BTreeMap<String, BTreeSet<String>>;
+
 impl Installed {
+    pub(crate) fn versions(&self) -> Versions {
+        let names = self.by_name.iter();
+        names
+            .map(|(name, indexes)| {
+                let versions = indexes.iter().map(|index| &self.packages[*index].version);
+                (name.clone(), versions.cloned().collect())
+            })
+            .collect()
+    }
+
     pub(crate) fn len(&self) -> u64 {
         self.packages.len() as u64
     }

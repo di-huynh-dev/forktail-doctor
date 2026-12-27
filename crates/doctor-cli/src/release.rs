@@ -207,6 +207,8 @@ pub fn fixes(args: &Args) -> Result<Outcome, Failure> {
             ", waiting for deployment"
         } else if fix.still_reported {
             ", still in the latest report"
+        } else if fix.still_installed {
+            ", no longer reported, but the affected version is still installed"
         } else {
             ""
         };

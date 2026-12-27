@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use jiff::Timestamp;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,7 +17,7 @@ use crate::{
     text::SafeText,
 };
 
-pub const MATCHER: &str = "yarn_classic/osv/1";
+pub const MATCHER: &str = "yarn_classic/osv/2";
 
 const ECOSYSTEM: &str = "npm";
 const SHAPE: Error = Error::InvalidRecord(
@@ -120,22 +121,57 @@ impl FixState {
 }
 
 impl Issue {
-    fn join(&mut self, other: &Self) {
-        self.ids.extend(other.ids.iter().cloned());
-        self.rule = rule_of(&self.ids);
-        self.fixed_in.extend(other.fixed_in.iter().cloned());
-        self.fix = FixState::of(&self.fixed_in);
-        let ranges = [&other.affected_range, &self.affected_range];
-        let ranges: BTreeSet<_> = ranges.into_iter().flatten().map(SafeText::as_str).collect();
+    fn joined(parts: Vec<Self>) -> Option<Self> {
+        if parts.len() < 2 {
+            return parts.into_iter().next();
+        }
+        let ranges = parts.iter().flat_map(|part| &part.affected_range);
+        let ranges: BTreeSet<_> = ranges.map(SafeText::as_str).collect();
         let ranges: Vec<_> = ranges.into_iter().collect();
-        self.affected_range = Some(SafeText::new(&ranges.join(" || ")));
-        if other.severity <= self.severity {
-            self.severity = other.severity;
-            self.severity_label = other.severity_label.clone();
-            self.title = other.title.clone();
-            self.reference = other.reference.clone();
+        let affected_range = Some(SafeText::new(&ranges.join(" || ")));
+        let mut ids = BTreeSet::new();
+        let mut fixed_in = BTreeSet::new();
+        for part in &parts {
+            ids.extend(part.ids.iter().cloned());
+            fixed_in.extend(part.fixed_in.iter().cloned());
+        }
+        let worst = parts.into_iter().min_by_key(|part| part.severity)?;
+        Some(Self {
+            rule: rule_of(&ids),
+            fix: FixState::of(&fixed_in),
+            ids,
+            fixed_in,
+            affected_range,
+            ..worst
+        })
+    }
+}
+
+fn groups<'a>(lists: impl Iterator<Item = &'a BTreeSet<String>>) -> Vec<Vec<usize>> {
+    fn root(parents: &mut [usize], mut place: usize) -> usize {
+        while parents[place] != place {
+            parents[place] = parents[parents[place]];
+            place = parents[place];
+        }
+        place
+    }
+    let mut parents = Vec::new();
+    let mut owners: HashMap<&str, usize> = HashMap::new();
+    for (place, ids) in lists.enumerate() {
+        parents.push(place);
+        for id in ids {
+            let owner = *owners.entry(id).or_insert(place);
+            let owner = root(&mut parents, owner);
+            let own = root(&mut parents, place);
+            parents[owner.max(own)] = owner.min(own);
         }
     }
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for place in 0..parents.len() {
+        let root = root(&mut parents, place);
+        groups.entry(root).or_default().push(place);
+    }
+    groups.into_values().collect()
 }
 
 pub struct AdvisorySet {
@@ -143,6 +179,7 @@ pub struct AdvisorySet {
     total: usize,
     excluded: Excluded,
     withdrawn: BTreeSet<String>,
+    max_text: usize,
     records: Vec<Record>,
     by_name: HashMap<String, Vec<(usize, Affected)>>,
 }
@@ -295,9 +332,9 @@ fn rule_of(ids: &BTreeSet<String>) -> String {
 
 impl Affected {
     fn read(affected: &Value) -> Self {
-        let listed = list(&affected["versions"]).iter().filter_map(Value::as_str);
-        let listed: Vec<_> = listed.collect();
-        let versions = listed.iter().filter_map(|v| Version::parse(v).ok());
+        let listed = list(&affected["versions"]);
+        let versions = listed.iter().filter_map(Value::as_str);
+        let versions = versions.filter_map(|version| Version::parse(version).ok());
         let versions: Vec<_> = versions.collect();
         let mut ranges = Vec::new();
         let mut is_unreadable = false;
@@ -311,7 +348,7 @@ impl Affected {
                 _ => is_unreadable = true,
             }
         }
-        is_unreadable |= ranges.is_empty() && listed.is_empty();
+        is_unreadable |= versions.len() < listed.len() || ranges.is_empty() && versions.is_empty();
         Self {
             versions,
             ranges,
@@ -353,7 +390,7 @@ impl Affected {
 }
 
 impl AdvisorySet {
-    pub fn parse(bytes: &ReportBytes, limits: &Limits) -> Result<Self> {
+    pub fn parse(bytes: &ReportBytes, limits: &Limits, now: Timestamp) -> Result<Self> {
         let json = parse_json(bytes.as_slice(), limits)?;
         let records = json.as_array().ok_or(SHAPE)?;
         limits.check_results(records.len())?;
@@ -362,13 +399,16 @@ impl AdvisorySet {
             total: records.len(),
             excluded: Excluded::default(),
             withdrawn: BTreeSet::new(),
+            max_text: limits.max_expanded_bytes,
             records: Vec::new(),
             by_name: HashMap::new(),
         };
         for record in records {
             let id = record["id"].as_str().ok_or(SHAPE)?;
             let affected = record["affected"].as_array();
-            if !record["withdrawn"].is_null() {
+            let withdrawn = record["withdrawn"].as_str();
+            let withdrawn = withdrawn.and_then(|time| time.parse::<Timestamp>().ok());
+            if withdrawn.is_some_and(|time| time <= now) {
                 set.excluded.withdrawn += 1;
                 set.withdrawn.insert(SafeText::new(id).to_string());
                 continue;
@@ -377,7 +417,7 @@ impl AdvisorySet {
             let ids = aliases.chain([id]);
             let ids = ids.map(|id| SafeText::new(id).to_string()).collect();
             let mut is_other = true;
-            for affected in affected.ok_or(SHAPE)? {
+            for affected in affected.filter(|list| !list.is_empty()).ok_or(SHAPE)? {
                 let package = &affected["package"];
                 let name = package["name"].as_str().ok_or(SHAPE)?;
                 if package["ecosystem"].as_str().ok_or(SHAPE)? == ECOSYSTEM {
@@ -436,18 +476,18 @@ impl AdvisorySet {
 
     fn judge(&self, name: &str, version: &Version) -> (State, Vec<Issue>) {
         let known = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
-        let mut issues: Vec<Issue> = Vec::new();
-        for (index, entry) in known.iter().filter(|(_, entry)| entry.applies(version)) {
-            let mut issue = self.issue(*index, entry, version);
-            issues.retain(|other| {
-                let is_same = !other.ids.is_disjoint(&issue.ids);
-                if is_same {
-                    issue.join(other);
-                }
-                !is_same
-            });
-            issues.push(issue);
-        }
+        let applied: Vec<_> = known.iter().filter(|(_, e)| e.applies(version)).collect();
+        let ids = applied.iter().map(|(index, _)| &self.records[*index].ids);
+        let mut issues: Vec<Issue> = groups(ids)
+            .into_iter()
+            .filter_map(|group| {
+                let parts = group.into_iter().map(|place| {
+                    let (index, entry) = applied[place];
+                    self.issue(*index, entry, version)
+                });
+                Issue::joined(parts.collect())
+            })
+            .collect();
         issues.sort_by(|a, b| a.ids.cmp(&b.ids));
         let state = if !issues.is_empty() {
             State::Affected
@@ -484,10 +524,15 @@ impl AdvisorySet {
         }
     }
 
-    pub fn assess(&self, inventory: &Inventory) -> Detection {
+    pub fn assess(&self, inventory: &Inventory) -> Result<Detection> {
+        let mut left = self.max_text;
         let mut rows: BTreeMap<_, Assessed> = BTreeMap::new();
         for item in &inventory.components {
             let row = self.assess_item(item);
+            let ids = row.issues.iter().flatten().map(String::len).sum();
+            left = left.checked_sub(ids).ok_or(Error::ExpandsTooFar {
+                limit_bytes: self.max_text,
+            })?;
             let key = (item.name.clone(), item.version.clone());
             let known = rows.entry(key).or_insert_with(|| row.clone());
             if row.state < known.state {
@@ -497,7 +542,7 @@ impl AdvisorySet {
         let mut rows: Vec<_> = rows.into_values().collect();
         rows.sort_by(|a, b| (a.state, &a.name, &a.version).cmp(&(b.state, &b.name, &b.version)));
         let count = |state| rows.iter().filter(|row| row.state == state).count();
-        Detection {
+        Ok(Detection {
             advisories_sha256: self.digest.clone(),
             lockfile_sha256: inventory.summary.lockfile_sha256.clone(),
             advisories: self.total,
@@ -509,7 +554,7 @@ impl AdvisorySet {
             missing_edges: inventory.summary.missing_edges,
             workspace: inventory.summary.workspace,
             rows,
-        }
+        })
     }
 }
 
@@ -524,7 +569,8 @@ mod tests {
         let path = dir.path().join("advisories.json");
         std::fs::write(&path, records.to_string()).unwrap();
         let bytes = crate::input::read_report(&path, &Limits::DEFAULT).unwrap();
-        AdvisorySet::parse(&bytes, &Limits::DEFAULT)
+        let now = "2026-06-01T00:00:00Z".parse().unwrap();
+        AdvisorySet::parse(&bytes, &Limits::DEFAULT, now)
     }
 
     fn advisory(id: &str, name: &str, events: &Value) -> Value {
@@ -714,6 +760,7 @@ mod tests {
         let manifest = r#"{"dependencies": {"left": "^1.0.0", "old": "npm:left@^1.1.0", "right": "^1.0.0",
             "mine": "git+https://example.com/mine.git"}, "devDependencies": {"left": "^2.0.0"}}"#;
         let found = set.assess(lock_text(lock, manifest).unwrap().inventory());
+        let found = found.unwrap();
         let rows: Vec<_> = found
             .rows
             .iter()
@@ -739,7 +786,7 @@ mod tests {
         let manifest = r#"{"dependencies": {"left": "^1.0.0", "right": "^1.0.0"}}"#;
         let (lock, manifest) = input_text(lock, manifest);
         let gaps = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT);
-        let found = set.assess(&gaps.unwrap());
+        let found = set.assess(&gaps.unwrap()).unwrap();
         let rows = found.rows.iter();
         let rows: Vec<_> = rows
             .map(|row| (row.version.as_deref(), row.state))
@@ -753,6 +800,71 @@ mod tests {
         );
         assert!(found.has_gap());
         let empty = set.assess(lock_text("", "{}").unwrap().inventory());
+        let empty = empty.unwrap();
         assert!(empty.has_gap());
+    }
+
+    #[test]
+    fn versions_that_cannot_be_read_leave_the_package_undecided() {
+        let record = |versions: Value| {
+            json!({"id": "A", "affected": [{"package": {"ecosystem": "npm", "name": "left"},
+                "versions": versions}]})
+        };
+        assert_eq!(
+            state(&record(json!(["v1.5.0"])), "1.5.0"),
+            State::Unresolved
+        );
+        assert_eq!(
+            state(&record(json!(["1.4.0", "=1.5.0"])), "1.5.0"),
+            State::Unresolved
+        );
+        assert_eq!(
+            state(&record(json!(["1.4.0"])), "1.5.0"),
+            State::NotAffected
+        );
+        assert_eq!(
+            state(&record(json!(["1.5.0", 7])), "1.5.0"),
+            State::Affected
+        );
+        assert_eq!(
+            state(&record(json!(["1.4.0", 7])), "1.5.0"),
+            State::Unresolved
+        );
+    }
+
+    #[test]
+    fn only_a_past_withdrawal_date_drops_an_advisory() {
+        let cases = [
+            (json!("2026-01-01T00:00:00Z"), State::NotAffected),
+            (json!("2999-01-01T00:00:00Z"), State::Affected),
+            (json!(""), State::Affected),
+            (json!(false), State::Affected),
+            (json!(true), State::Affected),
+            (json!(null), State::Affected),
+        ];
+        for (value, expected) in cases {
+            let mut record = advisory("A", "left", &json!([{"introduced": "0"}]));
+            record["withdrawn"] = value.clone();
+            assert_eq!(state(&record, "1.5.0"), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn an_advisory_that_names_no_package_is_refused() {
+        assert!(set(&json!([{"id": "A", "affected": []}])).is_err());
+    }
+
+    #[test]
+    fn repeated_ids_cannot_grow_without_a_limit() {
+        let mut record = advisory("A", "left", &json!([{"introduced": "0"}]));
+        let aliases: Vec<_> = (0..5000).map(|index| format!("{index:0>200}")).collect();
+        record["aliases"] = json!(aliases);
+        let mut lock = String::new();
+        for minor in 0..100 {
+            lock.push_str(&format!("left@1.{minor}.0:\n  version \"1.{minor}.0\"\n\n"));
+        }
+        let lock = lock_text(&lock, "{}").unwrap();
+        let found = set(&json!([record])).unwrap().assess(lock.inventory());
+        assert!(matches!(found, Err(Error::ExpandsTooFar { .. })));
     }
 }

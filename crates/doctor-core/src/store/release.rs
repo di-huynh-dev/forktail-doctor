@@ -120,7 +120,8 @@ impl Store {
             let Some(last) = steps.last() else { continue };
             let still_reported = reported.contains(&key);
             let mut state = fix_state(&steps, &deployments, environment);
-            if still_reported {
+            let still_installed = !still_reported && self.is_still_installed(project, &key)?;
+            if still_reported || still_installed {
                 state = state.min(FixState::Deployed);
             }
             progress.push(FixProgress {
@@ -129,6 +130,7 @@ impl Store {
                 severity: last.severity,
                 state,
                 still_reported,
+                still_installed,
                 waiting_for_deployment: matches!(
                     state,
                     FixState::Merged | FixState::VerifiedInBuild

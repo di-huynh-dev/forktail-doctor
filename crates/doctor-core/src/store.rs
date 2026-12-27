@@ -30,6 +30,7 @@ use crate::{
     evidence::{Counts, Evidence, EvidenceDraft, Warning},
     identity::digest_text,
     import::ImportBatch,
+    installed::Versions,
     inventory::Inventory,
     model::{Coverage, Finding, Origin, Project, ProjectId, Run, RunId, WorkspaceId},
     text::SafeText,
@@ -301,6 +302,14 @@ impl Store {
             for (index, evidence) in batch.runs.iter().enumerate() {
                 save_run(transaction, seq, index, evidence)?;
             }
+            if let Some(installed) = batch.runs.iter().find_map(Evidence::installed) {
+                transaction
+                    .execute(
+                        "INSERT INTO installed_packages (import_seq, record) VALUES (?1, ?2)",
+                        params![seq, to_json(installed.as_ref())?],
+                    )
+                    .map_err(storage_error)?;
+            }
             Ok(SavedImport {
                 run_ids: batch.runs.iter().map(|e| e.run().id.clone()).collect(),
                 duplicate: false,
@@ -358,7 +367,16 @@ impl Store {
         if is_assessment {
             return self.add_compared(evidence);
         }
-        Ok(evidence)
+        if evidence.run().lockfile_digest.is_none() {
+            return Ok(evidence);
+        }
+        let installed: Vec<Versions> = review::records(
+            &self.connection,
+            "SELECT p.record FROM installed_packages p JOIN runs r ON r.import_seq = p.import_seq
+             WHERE r.id = ?1",
+            [id.as_str()],
+        )?;
+        Ok(evidence.with_installed(installed.into_iter().next().map(Arc::new)))
     }
 
     pub fn latest_import(&self, project: &ProjectId) -> Result<Vec<RunId>> {

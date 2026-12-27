@@ -166,9 +166,11 @@ pub fn assess(args: &Args) -> Result<Outcome, Failure> {
         .path("--advisories")?
         .ok_or_else(|| missing("--advisories"))?;
     let advisories = read_report(&path, &Limits::DEFAULT)
-        .and_then(|bytes| AdvisorySet::parse(&bytes, &Limits::DEFAULT))
+        .and_then(|bytes| AdvisorySet::parse(&bytes, &Limits::DEFAULT, Timestamp::now()))
         .map_err(|error| Failure::about("--advisories", error))?;
-    let found = advisories.assess(&inventory);
+    let found = advisories
+        .assess(&inventory)
+        .map_err(|error| Failure::about("--advisories", error))?;
     let code = match (found.affected > 0, found.has_gap()) {
         (true, _) => 3,
         (false, true) => 4,

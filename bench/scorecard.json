@@ -105,7 +105,7 @@
     "false_negative": 0,
     "false_positive": 0,
     "invented": 0,
-    "matcher": "yarn_classic/osv/1",
+    "matcher": "yarn_classic/osv/2",
     "precision": 1.0,
     "recall": 1.0,
     "scoring_unit": 2,

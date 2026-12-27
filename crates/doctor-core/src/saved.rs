@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -212,24 +212,34 @@ fn component(name: &str) -> String {
     format!("pkg:npm/{}", name.replacen('@', "%40", 1))
 }
 
+type EarlierKeys<'a> = HashMap<(&'a str, &'a str), BTreeSet<&'a str>>;
+
+fn earlier_keys(previous: Option<&Evidence>) -> EarlierKeys<'_> {
+    let mut keys = EarlierKeys::new();
+    for finding in previous.into_iter().flat_map(Evidence::findings) {
+        let Some(package) = &finding.component else {
+            continue;
+        };
+        for id in &finding.advisories {
+            let known = keys.entry((package.as_str(), id.as_str())).or_default();
+            known.insert(&finding.key.value);
+        }
+    }
+    keys
+}
+
 fn key_of(
     issue: &Issue,
     package: &str,
     version: &str,
-    previous: Option<&Evidence>,
+    earlier: &EarlierKeys<'_>,
     used: &mut HashSet<(String, String)>,
 ) -> FindingKey {
-    let earlier = previous.into_iter().flat_map(Evidence::findings);
-    let kept: BTreeSet<_> = earlier
-        .filter(|finding| {
-            let same = finding.component.as_ref();
-            same.is_some_and(|component| component.as_str() == package)
-                && finding
-                    .advisories
-                    .iter()
-                    .any(|id| issue.ids.contains(id.as_str()))
-        })
-        .map(|finding| finding.key.value.clone())
+    let ids = issue.ids.iter();
+    let kept: BTreeSet<_> = ids
+        .filter_map(|id| earlier.get(&(package, id.as_str())))
+        .flatten()
+        .map(|key| (*key).to_owned())
         .collect();
     let own = digest_text([PRODUCER, &issue.rule, package]);
     let mut choices = kept.into_iter().chain([own.clone()]);
@@ -245,12 +255,13 @@ fn key_of(
 fn findings(found: &Detection, previous: Option<&Evidence>) -> Result<Vec<Finding>> {
     let mut ids = FindingIds::default();
     let mut used = HashSet::new();
+    let earlier = earlier_keys(previous);
     let mut findings = Vec::new();
     for row in found.rows.iter().filter(|row| row.state == State::Affected) {
         let package = component(row.name.as_deref().unwrap_or_default());
         let version = row.version.as_deref().unwrap_or_default();
         for issue in &row.details {
-            let key = key_of(issue, &package, version, previous, &mut used);
+            let key = key_of(issue, &package, version, &earlier, &mut used);
             let rule = SafeText::new(&issue.rule);
             let mut finding = Finding::new(ids.next(&key)?, key, rule, Category::Dependencies);
             finding.title = issue.title.clone();
