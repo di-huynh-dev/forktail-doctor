@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "scope": "Yarn Classic lockfiles",
+  "columns": ["name", "version", "dependency_use", "relationship", "unsupported"],
+  "cases": [
+    {
+      "id": "yarn-direct-and-transitive",
+      "folder": ".",
+      "is_refused": false,
+      "missing_edges": false,
+      "components": [
+        ["ink", "1.0.0", "development", "direct", false],
+        ["paper", "1.2.0", "runtime", "direct", false],
+        ["paper", "2.0.1", "development", "transitive", false]
+      ]
+    },
+    {
+      "id": "yarn-shared-package",
+      "folder": "cases/shared",
+      "is_refused": false,
+      "missing_edges": false,
+      "components": [
+        ["app-kit", "1.1.0", "runtime", "direct", false],
+        ["common", "2.3.0", "runtime", "transitive", false],
+        ["only-tests", "3.0.1", "development", "transitive", false],
+        ["test-kit", "1.0.0", "development", "direct", false]
+      ]
+    },
+    {
+      "id": "yarn-scope-and-alias",
+      "folder": "cases/alias",
+      "is_refused": false,
+      "missing_edges": false,
+      "components": [
+        ["@acme/core", "3.1.0", "runtime", "direct", false],
+        ["@acme/util", "3.0.2", "runtime", "transitive", false],
+        ["long-name", "1.4.0", "runtime", "direct", false]
+      ]
+    },
+    {
+      "id": "yarn-optional",
+      "folder": "cases/optional",
+      "is_refused": false,
+      "missing_edges": false,
+      "components": [
+        ["fast-path", "1.0.3", "runtime", "direct", false],
+        ["native-events", "2.2.0", "runtime", "transitive", false],
+        ["watcher", "2.5.0", "runtime", "direct", false]
+      ]
+    },
+    {
+      "id": "yarn-missing-entry",
+      "folder": "cases/missing",
+      "is_refused": false,
+      "missing_edges": true,
+      "components": [
+        ["present", "1.0.0", "runtime", "direct", false]
+      ]
+    },
+    {
+      "id": "yarn-other-source",
+      "folder": "cases/source",
+      "is_refused": false,
+      "missing_edges": false,
+      "components": [
+        ["own-kit", "1.0.0", "runtime", "direct", true],
+        ["public-kit", "1.2.0", "runtime", "direct", false]
+      ]
+    },
+    {
+      "id": "yarn-damaged",
+      "folder": "cases/damaged",
+      "is_refused": true,
+      "missing_edges": false,
+      "components": []
+    }
+  ]
+}

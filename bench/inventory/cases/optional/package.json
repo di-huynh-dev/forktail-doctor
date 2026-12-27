@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "dependencies": { "watcher": "^2.0.0" },
+  "optionalDependencies": { "fast-path": "^1.0.0" }
+}

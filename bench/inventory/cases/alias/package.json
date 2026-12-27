@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "dependencies": { "@acme/core": "^3.0.0", "short": "npm:long-name@^1.0.0" }
+}

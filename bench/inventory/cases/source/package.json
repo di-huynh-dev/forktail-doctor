@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "dependencies": { "public-kit": "^1.0.0", "own-kit": "git+https://git.example/own-kit.git#v1" }
+}

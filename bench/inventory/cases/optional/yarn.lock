@@ -1,0 +1,13 @@
+# yarn lockfile v1
+
+
+fast-path@^1.0.0:
+  version "1.0.3"
+
+native-events@^2.0.0:
+  version "2.2.0"
+
+watcher@^2.0.0:
+  version "2.5.0"
+  optionalDependencies:
+    native-events "^2.0.0"

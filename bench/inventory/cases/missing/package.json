@@ -1,0 +1,4 @@
+{
+  "private": true,
+  "dependencies": { "present": "^1.0.0", "absent": "^1.0.0" }
+}

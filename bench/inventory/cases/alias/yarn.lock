@@ -1,0 +1,13 @@
+# yarn lockfile v1
+
+
+"@acme/core@^3.0.0":
+  version "3.1.0"
+  dependencies:
+    "@acme/util" "^3.0.0"
+
+"@acme/util@^3.0.0":
+  version "3.0.2"
+
+"short@npm:long-name@^1.0.0":
+  version "1.4.0"

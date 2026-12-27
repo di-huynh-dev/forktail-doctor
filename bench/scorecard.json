@@ -75,6 +75,21 @@
       "value": 1.0
     }
   },
+  "datasets": {
+    "independent_detection": null,
+    "inventory": {
+      "samples": 7,
+      "scope": "Yarn Classic lockfiles",
+      "sha256": "bd7c589ea8695273900fe4f56ee18530d5a977183e5c23c0954d7ff2bbdda0d8",
+      "version": 1
+    },
+    "reports": {
+      "samples": 24,
+      "scope": "Synthetic reports of other tools",
+      "sha256": "8733706ad42fec5fc2850d2c05c0c7b1365cd8a23484f9b3ac6150a2c17dc7da",
+      "version": 1
+    }
+  },
   "import_fidelity": {
     "container": {
       "denominator": 0,
@@ -113,6 +128,45 @@
       "value": 1.0
     }
   },
+  "independent_detection": "preview",
+  "inventory_completeness": {
+    "container": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "dependencies": {
+      "denominator": 24,
+      "numerator": 22,
+      "state": "measured",
+      "value": 0.9166666666666666
+    },
+    "infrastructure": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "secrets": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "source_security": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    },
+    "unknown": {
+      "denominator": 0,
+      "numerator": 0,
+      "state": "unmeasured",
+      "value": null
+    }
+  },
   "manifest_version": 1,
   "reliability": {
     "container": {
@@ -122,8 +176,8 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 17,
-      "numerator": 17,
+      "denominator": 24,
+      "numerator": 24,
       "state": "measured",
       "value": 1.0
     },
