@@ -205,6 +205,12 @@ The file is a JSON array of [OSV](https://ossf.github.io/osv-schema/) records th
 | `not_affected` | No advisory in the file covers this version |
 | `unresolved` | The package comes from Git, a URL or a folder, its version cannot be read, or an advisory for it has no readable range |
 
+Each entry of the lockfile is a package of its own, with its source (registry, Git, URL, file or link), the version text as written and the lockfile line. An npm advisory describes the registry package only, so a copy from another source stays `unresolved` even when its name and version are the same. Doctor names the host of a source only for well-known public hosts.
+
+A package can be `affected` and still have a gap, for example when a second advisory for it cannot be read. It stays `affected`, `is_complete` is `false`, and the advisories that could not be read are listed with the reason. The same holds for the whole result: known issues and open gaps are shown next to each other.
+
+Each issue says where its severity comes from, and whether a fixed version is listed, is missing or cannot be read.
+
 The exit code is 3 when a package is affected, 4 when something is unresolved or missing, and 0 otherwise. A 0 covers only the advisories in the file. Workspaces always leave a gap, because the lockfile does not say which packages belong to which workspace. Without `--save` the result does not reach the gate or the dashboard.
 
 ### Keeping an assessment
@@ -283,6 +289,7 @@ When an advisory is withdrawn, the earlier assessment of the same revision still
 | `bun-audit` | `bun audit --json` | Bun gives no installed version, fixed version or skip count here. Add `--lockfile` for the versions and `--skipped N` if you know it |
 | `npm-audit` | `npm audit --json` from npm 7 or later | npm gives no installed version, fixed version or skip count here. `scan` adds the installed versions, an imported report has none |
 | `yarn-audit` | `yarn audit --json` from Yarn 1 | Add `--lockfile`, because Yarn does not say which packages it left out |
+| `osv-scanner` | `osv-scanner scan source --format json --all-packages` | The report does not say how the run ended, so describe it with `--run-info`. See [Comparing with OSV-Scanner](#comparing-with-osv-scanner) |
 
 These SARIF tools get a category from their name: Bandit, Brakeman, CodeQL, gosec, Semgrep (source security), Gitleaks, TruffleHog (secrets), OSV-Scanner (dependencies), Checkov, KICS, tfsec (infrastructure), Hadolint (container), Clippy, ESLint (code quality). Any other tool is `unknown` until you pass `--category`.
 
@@ -291,6 +298,41 @@ If one tool mixes several kinds of issues in a run and has no known category, ea
 Result messages and code snippets are never stored, because tools often quote secrets in them. Findings show the rule description instead. If a result or its rule has a tag with the word `secret` or `secrets`, or the category is secrets, they show only the rule ID. For SARIF reports imported by an earlier version, Doctor cannot tell whether a title was checked. It shows the rule ID instead everywhere, including `export` and `monitor inbox`, and adds the warning `TITLES_HIDDEN` to the run. The stored record is unchanged, so the database file and its `.bak` copies can still hold the old titles. Do not share those files. Importing the same report again keeps the old record. The next new report shows its titles again. A report can be at most 25 MiB with 50,000 results and 64 nesting levels, and its repeated texts can grow to 64 MiB. Passwords and query strings are removed from web addresses in every stored text.
 
 Many tools do not say when they ran or whether they finished. Add `--observed-at`, `--confirm-complete` and `--ruleset` when you know the answer. Without them the evidence stays incomplete.
+
+### Comparing with OSV-Scanner
+
+Doctor can keep a report of OSV-Scanner next to its own assessment and explain where they differ. Doctor does not run or include OSV-Scanner. The adapter follows the report shape of version 2.8.1 and is a preview: it is tested with reports written by hand, not with captured output.
+
+The JSON report has no exit code, version or diagnostics. Write them to a file, here `run-info.json`:
+
+```json
+{
+  "schema_version": 1,
+  "tool_version": "2.8.1",
+  "exit_code": 127,
+  "lists_all_packages": true,
+  "ecosystems": ["npm"],
+  "diagnostics": [{ "code": "missing_cache", "ecosystem": "GIT" }]
+}
+```
+
+`lists_all_packages` says that the run used `--all-packages`. `ecosystems` lists the advisory data the tool had. A diagnostic `code` is `missing_cache`, `unreadable_advisory`, `unreadable_file` or `other`. Doctor refuses other text here, so messages with paths or names are never stored.
+
+To compare the findings, both tools need the same advisory data. State it with `--data-info`, with the same `source` as the assessment and `sha256:` plus the digest of the advisory file as `revision`.
+
+```sh
+forktail-doctor import --format osv-scanner --input osv.json --run-info run-info.json \
+  --lockfile yarn.lock --data-info data-info.json --observed-at "$OBSERVED_AT" \
+  --scope web --revision "$(git rev-parse HEAD)"
+forktail-doctor crosscheck --scope web
+```
+
+- Exit code 0 of OSV-Scanner does not make a report complete. A missing cache, an unreadable file, an unknown version or a package from another source stays a gap. Without `--run-info` the run is not known to be complete. When nothing is missing, confirm it with `--confirm-complete`.
+- Findings are counted as shared or different only when revision, scope and advisory data are known to be the same. A lockfile that differs also stops the count.
+- Each difference has a reason: a package that one tool did not list, another source or version, another reading of an advisory, another grouping, or missing data. Doctor does not say which tool is right.
+- The dashboard shows an issue that both tools report once, names both tools, and keeps both records.
+
+`crosscheck` ends with 0 when the inputs are the same and both reports are complete, and with 4 otherwise. It does not change the gate.
 
 ### Reading yarn.lock
 

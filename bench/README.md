@@ -56,9 +56,34 @@ The two rows use different units, so do not compare their counts. The first meas
 - A range whose `last_affected` stood before an `introduced` at the same version stayed open for later versions.
 - One package without a version made `assess` refuse the whole lockfile. It is now unresolved.
 
-No label was changed. Because the fixes were made with knowledge of this set, the current result is a regression check, not a blind result. A new blind result needs a new set.
+No label was changed. Because the fixes were made with knowledge of this set, the current result is a regression check, not a blind result. The second set below was made for a new blind result.
 
 The result covers Yarn Classic inventories matched offline against supplied npm OSV snapshots, and nothing else.
+
+### Second set
+
+`detection/set-2/heldout-2.json` holds 186 more synthetic projects: 76 positive, 66 benign and 44 incomplete, with 366 packages. The labels also cover the source, the version text and whether the check of each package is complete. Its author saw only [the contract](detection/set-2/CONTRACT.md). [How it was made](detection/set-2/README.md) also lists its limits.
+
+The code and the set were committed before Doctor read the set for the first time. `detection/set-2/first-run.json` keeps that first run unchanged:
+
+| Scope | Packages accounted for | Groups found | Groups too many |
+|---|---|---|---|
+| Registry packages that can be decided | 306 of 306 | 107 of 107 | 0 |
+| All packages | 364 of 366 | 107 of 107 | 0 |
+
+None of the 44 incomplete projects ended with exit code 0. One project was refused with exit code 2, which left out its two packages. Its lockfile ends with a package name and nothing below it, like a file that was cut off. Doctor refuses such a file on purpose, so neither the label nor the code was changed. A first attempt stopped inside the comparison script, because it expected a result for that project. Only the script was corrected before the recorded run.
+
+Later results on this set are regression checks. A test expects every labelled answer except that one refusal.
+
+### Comparing with OSV-Scanner
+
+`detection/compare.py` runs a labelled set three times with Doctor and, when you name the program, with OSV-Scanner. Both tools read the same files, and on macOS the network is blocked. The output keeps the versions, the digests of programs and data, the platform, unfinished runs, and incomplete projects that ended with exit code 0. The repository has no measured result of OSV-Scanner.
+
+```sh
+python3 -I bench/detection/compare.py --set bench/detection/set-2/heldout-2.json --osv-scanner /path/to/osv-scanner
+```
+
+`producers/cases.json` holds 13 synthetic pairs of a project and an OSV-Scanner report, with the differences that `crosscheck` should explain. The reports were written by hand in the shape of version 2.8.1. They test the adapter and say nothing about how well either tool finds issues.
 
 ### Release run
 
