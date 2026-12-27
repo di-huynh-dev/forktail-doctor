@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "is_blind": false,
-  "commit": "b897c45713959b3ba01f810ccf7472c81455fe19",
+  "commit": "7a01b25f9129e461bab5494a317a3e480631d843",
   "dataset_sha256": "651401114d25e484c6c2159dbb336a779ded5b8f9c9df885c7903c16a59f1964",
   "matcher": "yarn_classic/osv/3",
   "scoring_unit": 2,
@@ -9,16 +9,16 @@
   "repeats": 3,
   "cases": 291,
   "identical_results": 291,
-  "median_ms": 4.1,
-  "p95_ms": 8.4,
-  "peak_memory_mib": 4.3,
+  "median_ms": 3.4,
+  "p95_ms": 4.8,
+  "peak_memory_mib": 4.1,
   "large_synthetic": {
     "packages": 2000,
     "advisories": 10000,
     "affected": 2000,
     "runs": 20,
-    "median_ms": 59.2,
-    "p95_ms": 66.1,
+    "median_ms": 59.6,
+    "p95_ms": 65.8,
     "peak_memory_mib": 70.9
   }
 }

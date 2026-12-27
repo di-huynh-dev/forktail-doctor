@@ -73,6 +73,8 @@ The code and the set were committed before Doctor read the set for the first tim
 
 None of the 44 incomplete projects ended with exit code 0. One project was refused with exit code 2, which left out its two packages. Its lockfile ends with a package name and nothing below it, like a file that was cut off. Doctor refuses such a file on purpose, so neither the label nor the code was changed. A first attempt stopped inside the comparison script, because it expected a result for that project. Only the script was corrected before the recorded run.
 
+After that run the script was made stricter about unfinished runs, extra packages and exit codes. Doctor's result on this set stayed the same.
+
 Later results on this set are regression checks. A test expects every labelled answer except that one refusal.
 
 ### Comparing with OSV-Scanner
