@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "doctor-core",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "base64",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-scan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doctor-core",
  "jiff",
@@ -298,7 +298,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "forktail-doctor-sdk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "doctor-core",
  "doctor-scan",
