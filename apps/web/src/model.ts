@@ -6,7 +6,9 @@ import type {
   Counts,
   CoverageRow,
   FindingRow,
+  Outcome,
   OutcomeCounts,
+  PackageSource,
   SavedCheck,
   Severity,
   Step,
@@ -97,7 +99,68 @@ export const outcomeText = (counts: OutcomeCounts) =>
     `${counts.affected} affected`,
     `${counts.not_affected} not affected`,
     `${counts.unresolved} not compared`,
-  ].join(" · ");
+    counts.incomplete > counts.unresolved &&
+      `${counts.incomplete - counts.unresolved} affected with unread advisories`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+const gapNames: Record<string, string> = {
+  name_unreadable: "The package name could not be read",
+  other_source: "It does not come from the registry, so registry advisories do not apply",
+  version_missing: "The lockfile gives no version",
+  version_unreadable: "The version is not valid SemVer",
+  advisory_unreadable: "An advisory for it could not be read",
+};
+const unreadNames: Record<string, string> = {
+  range_invalid: "a version range is invalid",
+  range_type_unknown: "the range type is not supported",
+  version_list_invalid: "the version list is invalid",
+  no_versions: "it names no versions",
+};
+const sources: Record<PackageSource, string> = {
+  registry: "Registry",
+  git: "Git",
+  url: "Web address",
+  file: "Local file",
+  link: "Local link",
+  other: "Another source",
+};
+export const severitySources: Record<string, string> = {
+  advisory_database: "Advisory database",
+  cvss_vector: "Calculated from the CVSS vector",
+  tool: "The reporting tool",
+};
+export function gapRow(row: Outcome) {
+  const version = row.version ?? (row.raw_version ? `"${row.raw_version}"` : "unknown version");
+  const lines = [...new Set(row.entries.map((entry) => entry.line))];
+  const gaps = row.gaps.length ? row.gaps : row.gap ? [row.gap] : [];
+  return {
+    title: [
+      `${row.name ?? "Unknown package"} ${version}`,
+      row.state === "affected" ? "Affected, check not complete" : "Not compared",
+    ].join(" · "),
+    reasons: [
+      ...gaps.map((gap) => gapNames[gap] ?? label(gap)),
+      ...row.unread.map(
+        (unread) => `${unread.ids.join(", ")}: ${unreadNames[unread.reason] ?? label(unread.reason)}`,
+      ),
+    ],
+    origin: [
+      row.source
+        ? `${sources[row.source] ?? label(row.source)}${row.source_host ? ` (${row.source_host})` : ""}`
+        : "Source unknown",
+      lines.length > 0 && `lockfile line ${shorten(lines.map(String), 5)}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+export const fixText = (row: FindingRow) =>
+  row.fixes.length
+    ? row.fixes.join(", ")
+    : row.fix === "unavailable"
+      ? "The advisory lists no fixed version"
+      : null;
 export const savedTone = (state: AssessmentState) =>
   state === "fresh" ? "ok" : state === "unavailable" ? "muted" : "medium";
 export const savedText = (check: SavedCheck) =>

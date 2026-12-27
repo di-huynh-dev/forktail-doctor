@@ -13,13 +13,13 @@ use crate::{
     feed::AdvisorySnapshot,
     identity::digest_text,
     input::Limits,
-    inventory::Inventory,
+    inventory::{Inventory, PackageSource},
     model::{Finding, Project, ProjectId, Revision, RunId, scope_name},
     policy::Policy,
     review::{Cause, Change, ChangedFinding, diff},
     saved::{
-        ChangedInput, DataEvent, OutcomeCounts, PRODUCER, SavedAssessment, Subject, Transition,
-        evidence,
+        ChangedInput, DataEvent, Outcome, OutcomeCounts, PRODUCER, SavedAssessment, Subject,
+        Transition, evidence,
     },
     store::{
         Store, damaged_record, feed::current, mark_noted, monitor::SourceKind, review::records,
@@ -140,10 +140,15 @@ fn transitions(
 }
 
 fn changed_inputs(before: &SavedAssessment, after: &SavedAssessment) -> Vec<ChangedInput> {
+    let files = |saved: &SavedAssessment| {
+        let inventory = &saved.inventory;
+        [&inventory.lockfile_sha256, &inventory.manifest_sha256].map(String::clone)
+    };
     [
+        (files(before) != files(after), ChangedInput::Inventory),
         (
-            before.fingerprint != after.fingerprint,
-            ChangedInput::Inventory,
+            before.inventory.parser != after.inventory.parser,
+            ChangedInput::Parser,
         ),
         (
             before.snapshot.id != after.snapshot.id,
@@ -161,14 +166,30 @@ fn changed_inputs(before: &SavedAssessment, after: &SavedAssessment) -> Vec<Chan
 }
 
 fn compared(saved: &SavedAssessment, inventory: Arc<Inventory>) -> Compared {
-    let open = saved
-        .rows
+    let is_registry = |source| source == Some(PackageSource::Registry);
+    let open = || saved.rows.iter().filter(|row| row.has_gap());
+    let open_copies: HashSet<_> = open()
+        .filter(|row| is_registry(row.source))
+        .map(|row| (&row.name, &row.version))
+        .collect();
+    let checked: HashSet<_> = inventory
+        .components
         .iter()
-        .filter(|row| row.state == State::Unresolved);
+        .filter(|item| is_registry(item.source) && item.version.is_some())
+        .map(|item| (&item.name, &item.version))
+        .filter(|item| !open_copies.contains(item))
+        .collect();
+    let has_checked_copy = |row: &Outcome| {
+        row.source
+            .is_some_and(|source| source != PackageSource::Registry)
+            && checked.contains(&(&row.name, &row.version))
+    };
+    let unresolved = open()
+        .filter(|row| !has_checked_copy(row))
+        .map(|row| (row.name.clone(), row.version.clone()))
+        .collect();
     Compared {
-        unresolved: open
-            .map(|row| (row.name.clone(), row.version.clone()))
-            .collect(),
+        unresolved,
         inventory,
     }
 }
@@ -564,6 +585,7 @@ mod tests {
             affected: 1,
             not_affected: 1,
             unresolved: 1,
+            incomplete: 1,
         };
         assert_eq!(saved.counts, counts);
         let states: Vec<_> = saved.rows.iter().map(|row| row.state).collect();

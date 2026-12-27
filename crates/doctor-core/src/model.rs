@@ -297,6 +297,16 @@ pub struct FindingKey {
     pub strength: KeyStrength,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SeveritySource {
+    AdvisoryDatabase,
+    CvssVector,
+    Tool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub id: FindingId,
@@ -305,6 +315,8 @@ pub struct Finding {
     pub category: Category,
     pub original_severity: Option<SafeText>,
     pub severity: Severity,
+    #[serde(default)]
+    pub severity_source: Option<SeveritySource>,
     pub title: SafeText,
     pub location: Option<Location>,
     pub component: Option<SafeText>,
@@ -333,6 +345,7 @@ impl Finding {
             category,
             original_severity: None,
             severity: Severity::Unknown,
+            severity_source: None,
             location: None,
             component: None,
             installed_version: None,

@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 
 use crate::{
     AdvisoryData, Assessment, Attempt, Category, Change, ChangedInput, Counts, DataAge, Delays,
-    DependencyUse, Disposition, Excluded, FindingId, Freshness, Monitoring, Origin, Outcome,
-    OutcomeCounts, Policy, Provenance, Reason, ScanState, Severity, Step, Transition, Verdict,
+    DependencyUse, Disposition, Excluded, FindingId, FixState, Freshness, Monitoring, Origin,
+    Outcome, OutcomeCounts, Policy, Provenance, Reason, ScanState, Severity, SeveritySource, Step,
+    Transition, Verdict,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -160,12 +161,14 @@ pub struct FindingRow {
     pub scope: String,
     pub severity: Severity,
     pub reported_level: Option<String>,
+    pub severity_source: Option<SeveritySource>,
     pub rule: String,
     pub title: String,
     pub package: Option<String>,
     pub installed: Option<String>,
     pub affected: Option<String>,
     pub fixes: Vec<String>,
+    pub fix: Option<FixState>,
     pub advisories: Vec<String>,
     #[serde(rename = "use")]
     pub usage: DependencyUse,
@@ -215,6 +218,7 @@ pub struct SavedDetails {
     pub is_reassessment: bool,
     pub revision: Option<String>,
     pub matcher: String,
+    pub parser: Option<String>,
     pub source: String,
     pub snapshot_id: String,
     pub is_current_snapshot: bool,
@@ -229,6 +233,7 @@ pub struct SavedDetails {
     pub counts: OutcomeCounts,
     pub excluded: Excluded,
     pub unresolved: Vec<Outcome>,
+    pub unresolved_total: usize,
     pub changed_inputs: Vec<ChangedInput>,
     pub transitions: Vec<Transition>,
     pub transitions_total: usize,

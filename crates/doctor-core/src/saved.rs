@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Result,
-    detect::{Assessed, Detection, Excluded, Gap, Issue, MATCHER, State},
+    detect::{Assessed, Detection, Excluded, Gap, Issue, MATCHER, State, UnreadAdvisory},
     evidence::{Evidence, EvidenceDraft},
     feed::AdvisorySnapshot,
     identity::{FindingIds, digest_text},
-    inventory::{Inventory, InventorySummary},
+    inventory::{Inventory, InventorySummary, LockEntry, PackageSource},
     model::{
         Category, Completeness, Coverage, DependencyUse, Finding, FindingId, FindingKey,
         KeyStrength, Origin, Producer, ProjectId, Relationship, Revision, Run, RunId, RunStatus,
@@ -31,7 +31,23 @@ pub struct Outcome {
     pub relationship: Relationship,
     pub state: State,
     pub gap: Option<Gap>,
+    #[serde(default)]
+    pub gaps: Vec<Gap>,
+    #[serde(default)]
+    pub is_complete: Option<bool>,
+    #[serde(default)]
+    pub instance: Option<String>,
+    #[serde(default)]
+    pub raw_version: Option<String>,
+    #[serde(default)]
+    pub source: Option<PackageSource>,
+    #[serde(default)]
+    pub source_host: Option<String>,
+    #[serde(default)]
+    pub entries: Vec<LockEntry>,
     pub issues: Vec<Issue>,
+    #[serde(default)]
+    pub unread: Vec<UnreadAdvisory>,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -42,6 +58,8 @@ pub struct OutcomeCounts {
     pub affected: usize,
     pub not_affected: usize,
     pub unresolved: usize,
+    #[serde(default)]
+    pub incomplete: usize,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -80,6 +98,7 @@ pub enum ChangedInput {
     AdvisoryData,
     Matcher,
     Policy,
+    Parser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,8 +138,22 @@ impl From<Assessed> for Outcome {
             relationship: row.relationship,
             state: row.state,
             gap: row.gap,
+            gaps: row.gaps,
+            is_complete: Some(row.is_complete),
+            instance: row.instance,
+            raw_version: row.raw_version,
+            source: row.source,
+            source_host: row.source_host,
+            entries: row.entries,
             issues: row.details,
+            unread: row.unread,
         }
+    }
+}
+
+impl Outcome {
+    pub fn has_gap(&self) -> bool {
+        self.state == State::Unresolved || self.gap.is_some() || self.is_complete == Some(false)
     }
 }
 
@@ -132,6 +165,7 @@ impl OutcomeCounts {
             affected: found.affected,
             not_affected: found.not_affected,
             unresolved: found.unresolved,
+            incomplete: found.incomplete,
         }
     }
 }
@@ -152,11 +186,15 @@ impl SavedAssessment {
         let known: HashSet<_> = self
             .rows
             .iter()
-            .map(|row| (row.name.clone(), row.version.clone()))
+            .map(|row| (row.name.clone(), row.version.clone(), row.instance.clone()))
             .collect();
         let mut added = HashSet::new();
         for item in &inventory.components {
-            let key = (item.name.clone(), item.version.clone());
+            let key = (
+                item.name.clone(),
+                item.version.clone(),
+                item.instance.clone(),
+            );
             if known.contains(&key) || !added.insert(key) {
                 continue;
             }
@@ -167,11 +205,21 @@ impl SavedAssessment {
                 relationship: item.relationship,
                 state: State::NotAffected,
                 gap: None,
+                gaps: Vec::new(),
+                is_complete: Some(true),
+                instance: item.instance.clone(),
+                raw_version: item.raw_version.clone(),
+                source: item.source,
+                source_host: item.source_host.clone(),
+                entries: item.entries.clone(),
                 issues: Vec::new(),
+                unread: Vec::new(),
             });
         }
-        self.rows
-            .sort_by(|a, b| (a.state, &a.name, &a.version).cmp(&(b.state, &b.name, &b.version)));
+        self.rows.sort_by(|a, b| {
+            (a.state, &a.name, &a.version, a.source, &a.entries)
+                .cmp(&(b.state, &b.name, &b.version, b.source, &b.entries))
+        });
     }
 }
 
@@ -267,6 +315,7 @@ fn findings(found: &Detection, previous: Option<&Evidence>) -> Result<Vec<Findin
             finding.title = issue.title.clone();
             finding.severity = issue.severity;
             finding.original_severity = issue.severity_label.clone();
+            finding.severity_source = issue.severity_source;
             finding.component = Some(SafeText::new(&package));
             finding.installed_version = Some(SafeText::new(version));
             finding.affected_range = issue.affected_range.clone();
@@ -294,6 +343,13 @@ fn coverage(subject: &Subject<'_>, found: &Detection) -> Coverage {
         (
             found.unresolved > 0,
             format!("Packages that could not be compared: {}", found.unresolved),
+        ),
+        (
+            found.incomplete > found.unresolved,
+            format!(
+                "Affected packages with another advisory that could not be read: {}",
+                found.incomplete.saturating_sub(found.unresolved)
+            ),
         ),
         (
             found.missing_edges,
@@ -360,4 +416,25 @@ pub(crate) fn evidence(
         components: Vec::new(),
         warnings: BTreeSet::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_stored_result_without_provenance_opens_as_unknown() {
+        let old = json!({
+            "name": "left", "version": "1.0.0", "dependency_use": "runtime",
+            "relationship": "direct", "state": "affected", "gap": null,
+            "issues": [{"rule": "GHSA-1", "ids": ["GHSA-1"], "title": SafeText::new("Bad input"),
+                "severity": "high", "severity_label": SafeText::new("HIGH"), "affected_range": SafeText::new(">=0"),
+                "fix": "unavailable", "fixed_in": [], "reference": null}]
+        });
+        let row: Outcome = serde_json::from_value(old).unwrap();
+        assert_eq!((row.source, row.is_complete), (None, None));
+        assert_eq!(row.issues[0].severity_source, None);
+        assert!(!row.has_gap() && row.entries.is_empty());
+    }
 }

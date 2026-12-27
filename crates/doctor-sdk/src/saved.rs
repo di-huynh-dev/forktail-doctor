@@ -1,12 +1,11 @@
 use crate::{AssessmentState, SavedCheck, SavedDetails};
 use doctor_core::{
     Result,
-    detect::State,
     evidence::Evidence,
     model::{Category, Origin, ProjectId},
     policy::Policy,
     review::{Reason, next_action},
-    saved::limits_of,
+    saved::{Outcome, limits_of},
     store::Store,
 };
 use jiff::Timestamp;
@@ -45,13 +44,13 @@ fn details(
     let delays = saved.delays();
     let snapshot = saved.snapshot;
     let feed = store.feed(snapshot.source.as_str(), now, policy.max_age())?;
-    let is_open = |state: State| state == State::Unresolved;
     Ok(Some(SavedDetails {
         run_id: saved.id.as_str().into(),
         assessed_at: saved.assessed_at,
         is_reassessment: saved.is_reassessment,
         revision: saved.revision.map(|revision| revision.id().into()),
         matcher: saved.matcher,
+        parser: Some(saved.inventory.parser).filter(|parser| !parser.is_empty()),
         source: snapshot.source.to_string(),
         snapshot_id: snapshot.id.clone(),
         is_current_snapshot: feed
@@ -65,12 +64,13 @@ fn details(
             .data()
             .age(now, Some(saved.assessed_at), policy.max_age()),
         delays,
+        unresolved_total: saved.counts.incomplete.max(saved.counts.unresolved),
         counts: saved.counts,
         excluded: saved.excluded,
         unresolved: saved
             .rows
             .into_iter()
-            .filter(|row| is_open(row.state))
+            .filter(Outcome::has_gap)
             .take(MAX_ROWS)
             .collect(),
         changed_inputs: saved.changed_inputs,

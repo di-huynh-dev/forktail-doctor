@@ -11,7 +11,8 @@ use doctor_core::{
     yarn_lock::YarnLock,
 };
 use forktail_doctor_sdk::{
-    AssessmentState, Change, Choice, Disposition, Doctor, Error, FindingStatus, Report, ScanState,
+    AssessmentState, Change, Choice, Disposition, Doctor, Error, FindingStatus, FixState, Gap,
+    Report, ScanState, SeveritySource,
 };
 use jiff::{SignedDuration, Timestamp};
 
@@ -401,6 +402,16 @@ impl Desk {
     }
 
     fn assess(&mut self, records: &str, published: Option<Timestamp>, now: Timestamp) {
+        self.assess_lock("", records, published, now);
+    }
+
+    fn assess_lock(
+        &mut self,
+        more: &str,
+        records: &str,
+        published: Option<Timestamp>,
+        now: Timestamp,
+    ) {
         let published = published.map_or("null".into(), |time| format!("\"{time}\""));
         let info = format!(
             r#"{{"schema_version": 1, "source": "local", "format": "osv-json", "ecosystem": "npm",
@@ -410,7 +421,8 @@ impl Desk {
         let (info, content) = (self.read(&info), self.read(records));
         let accepted = self.store.accept_advisories(Ok(info), Ok(content), now);
         let (snapshot, _) = accepted.unwrap();
-        let lock = self.read("# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.5.0\"\n");
+        let lock = format!("# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.5.0\"\n{more}");
+        let lock = self.read(&lock);
         let manifest = self.read(r#"{"dependencies": {"left": "^1.0.0"}}"#);
         let inventory = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT).unwrap();
         let project = Store::describe_project(&self.app()).unwrap();
@@ -473,4 +485,58 @@ fn saved_assessments_keep_missing_evidence_apart_from_zero_findings() {
     assert_eq!(report.findings.len(), 1);
     let list = desk.doctor().projects().unwrap();
     assert_eq!(list.projects[0].saved.len(), 2);
+}
+
+#[test]
+fn a_report_lists_known_problems_and_what_stayed_unchecked() {
+    let now = Timestamp::now();
+    let mut desk = Desk::new();
+    desk.allow(&["web"], now);
+    let more = "\nshort@^1:\n  version \"1.2\"\n\nzero@^1:\n  version \"1.02.3\"\n\nnone@^1:\n  resolved \"https://registry.example/none.tgz\"\n";
+    let records = r#"[
+        {"id": "GHSA-aaaa-bbbb-0001", "database_specific": {"severity": "HIGH"}, "affected": [
+            {"package": {"ecosystem": "npm", "name": "left"}, "ranges": [
+                {"type": "SEMVER", "events": [{"introduced": "0"}]}]}]},
+        {"id": "GHSA-aaaa-bbbb-0002", "affected": [
+            {"package": {"ecosystem": "npm", "name": "left"}, "ranges": [
+                {"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "2.x"}]}]}]}]"#;
+    desk.assess_lock(
+        more,
+        records,
+        Some(now - SignedDuration::from_hours(1)),
+        now,
+    );
+    let report = desk.report();
+    let saved = &report.saved[0];
+    assert_eq!(saved.state, AssessmentState::Incomplete);
+    let details = saved.details.as_ref().unwrap();
+    assert_eq!((details.unresolved.len(), details.unresolved_total), (4, 4));
+    assert_eq!(details.parser.as_deref(), Some("yarn_classic/2"));
+    let rows: Vec<_> = details
+        .unresolved
+        .iter()
+        .map(|row| {
+            (
+                row.name.as_deref().unwrap(),
+                row.raw_version.as_deref(),
+                row.gap.unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("left", Some("1.5.0"), Gap::AdvisoryUnreadable),
+            ("none", None, Gap::VersionMissing),
+            ("short", Some("1.2"), Gap::VersionUnreadable),
+            ("zero", Some("1.02.3"), Gap::VersionUnreadable),
+        ]
+    );
+    let finding = &report.findings[0];
+    assert_eq!(
+        finding.severity_source,
+        Some(SeveritySource::AdvisoryDatabase)
+    );
+    assert_eq!(finding.fix, Some(FixState::Unavailable));
+    assert_eq!(finding.advisories, ["GHSA-aaaa-bbbb-0001"]);
 }

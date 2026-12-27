@@ -15,10 +15,12 @@ import {
   belongsToStep,
   categories,
   filters,
+  fixText,
   label,
   levels,
   link,
   matches,
+  severitySources,
   stepNotes,
   stepTitle,
   time,
@@ -48,6 +50,10 @@ function Detail({
   const rows = [
     ["Severity", label(f.severity)],
     ["Reported level", f.reported_level],
+    [
+      "Severity source",
+      f.severity_source && (severitySources[f.severity_source] ?? label(f.severity_source)),
+    ],
     ["Status", label(f.status)],
     [
       "Marked as fixed",
@@ -57,7 +63,7 @@ function Detail({
     ["Until", f.expires_at && time(f.expires_at)],
     ["Installed", f.installed],
     ["Affected", f.affected],
-    ["Fixed in", f.fixes.join(", ")],
+    ["Reported fix", fixText(f)],
     ["Usage", f.package && f.use],
     ["Brought in by", f.brought_in_by],
     ["Location", f.place],

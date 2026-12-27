@@ -4,6 +4,8 @@ import type { Change } from "./Change";
 import type { DependencyUse } from "./DependencyUse";
 import type { FindingId } from "./FindingId";
 import type { FindingStatus } from "./FindingStatus";
+import type { FixState } from "./FixState";
 import type { Severity } from "./Severity";
+import type { SeveritySource } from "./SeveritySource";
 
-export type FindingRow = { id: FindingId, category: Category, tool: string, scope: string, severity: Severity, reported_level: string | null, rule: string, title: string, package: string | null, installed: string | null, affected: string | null, fixes: Array<string>, advisories: Array<string>, use: DependencyUse, brought_in_by: string | null, place: string | null, reference: string | null, is_open: boolean, status: FindingStatus, marked_fixed_at: string | null, reason: string | null, expires_at: string | null, change: Change | null, first_reported: string | null, };
+export type FindingRow = { id: FindingId, category: Category, tool: string, scope: string, severity: Severity, reported_level: string | null, severity_source: SeveritySource | null, rule: string, title: string, package: string | null, installed: string | null, affected: string | null, fixes: Array<string>, fix: FixState | null, advisories: Array<string>, use: DependencyUse, brought_in_by: string | null, place: string | null, reference: string | null, is_open: boolean, status: FindingStatus, marked_fixed_at: string | null, reason: string | null, expires_at: string | null, change: Change | null, first_reported: string | null, };

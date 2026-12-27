@@ -11,7 +11,7 @@ use doctor_core::{
     model::{Provenance, RunId},
     policy::{DEFAULT_MAX_AGE_HOURS, Policy},
     review::{Reason, next_action},
-    saved::{SavedAssessment, eligibility},
+    saved::{Outcome as Row, SavedAssessment, eligibility},
     schema::SCHEMA_VERSION,
     store::{FeedStatus, NewAssessment},
     yarn_lock::YarnLock,
@@ -27,6 +27,7 @@ use crate::{
 };
 
 const HISTORY: u32 = 20;
+const MAX_LINES: usize = 5;
 
 fn max_age(args: &Args) -> Result<SignedDuration, Failure> {
     let hours = args.parsed::<i64>("--max-age-hours", "a whole number of hours")?;
@@ -221,6 +222,85 @@ fn view_json(view: &View) -> Value {
     })
 }
 
+fn describe_instance(row: &Row) -> String {
+    let source = match (row.source, &row.source_host) {
+        (None, _) => return "source unknown".into(),
+        (Some(source), Some(host)) => format!("{} ({host})", source.label()),
+        (Some(source), None) => source.label().into(),
+    };
+    let mut lines: Vec<_> = row.entries.iter().map(|entry| entry.line).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let more = lines.len().saturating_sub(MAX_LINES);
+    let lines: Vec<_> = lines
+        .iter()
+        .take(MAX_LINES)
+        .map(ToString::to_string)
+        .collect();
+    let rest = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    match lines.is_empty() {
+        true => format!("from {source}"),
+        false => format!("from {source}, lockfile line {}{rest}", lines.join(", ")),
+    }
+}
+
+pub fn describe_row(text: &mut String, row: &Row) {
+    let version = match (&row.version, &row.raw_version) {
+        (Some(version), _) => version.clone(),
+        (None, Some(raw)) => format!("{raw:?}"),
+        (None, None) => "unknown".into(),
+    };
+    let _ = writeln!(
+        text,
+        "  {}  {} {version}  {}  {}",
+        label(&row.state),
+        row.name.as_deref().unwrap_or("unknown"),
+        label(&row.dependency_use),
+        label(&row.relationship)
+    );
+    let _ = writeln!(text, "      {}", describe_instance(row));
+    let gaps = match (&row.gaps[..], &row.gap) {
+        ([], Some(gap)) => vec![*gap],
+        (gaps, _) => gaps.to_vec(),
+    };
+    for gap in gaps {
+        let _ = writeln!(text, "      not checked: {}", label(&gap));
+    }
+    for issue in &row.issues {
+        let ids: Vec<_> = issue.ids.iter().map(String::as_str).collect();
+        let fixes: Vec<_> = issue.fixed_in.iter().map(String::as_str).collect();
+        let fix = match issue.fix {
+            FixState::Available => format!("fixed in {}", fixes.join(", ")),
+            _ => "no fix is listed".into(),
+        };
+        let from = issue
+            .severity_source
+            .as_ref()
+            .map_or(String::new(), |source| {
+                format!(" (from the {})", label(source))
+            });
+        let _ = writeln!(
+            text,
+            "      {}{from}  {}  {fix}",
+            label(&issue.severity),
+            ids.join(", ")
+        );
+    }
+    for unread in &row.unread {
+        let ids: Vec<_> = unread.ids.iter().map(String::as_str).collect();
+        let _ = writeln!(
+            text,
+            "      could not read {}: {}",
+            ids.join(", "),
+            label(&unread.reason)
+        );
+    }
+}
+
 fn describe(text: &mut String, view: &View) {
     let saved = &view.saved;
     let counts = &saved.counts;
@@ -234,6 +314,8 @@ fn describe(text: &mut String, view: &View) {
     );
     let _ = writeln!(text, "Assessed: {}", saved.assessed_at);
     let _ = writeln!(text, "Matcher: {}", saved.matcher);
+    let parser = Some(saved.inventory.parser.as_str()).filter(|parser| !parser.is_empty());
+    let _ = writeln!(text, "Parser: {}", parser.unwrap_or("unknown"));
     describe_snapshot(text, &saved.snapshot, Some(&view.age));
     let _ = writeln!(
         text,
@@ -250,32 +332,7 @@ fn describe(text: &mut String, view: &View) {
     }
     let listed = saved.rows.iter();
     for row in listed.filter(|row| row.state != State::NotAffected) {
-        let _ = writeln!(
-            text,
-            "  {}  {} {}  {}  {}",
-            label(&row.state),
-            row.name.as_deref().unwrap_or("unknown"),
-            row.version.as_deref().unwrap_or("unknown"),
-            label(&row.dependency_use),
-            label(&row.relationship)
-        );
-        if let Some(gap) = &row.gap {
-            let _ = writeln!(text, "      {}", label(gap));
-        }
-        for issue in &row.issues {
-            let ids: Vec<_> = issue.ids.iter().map(String::as_str).collect();
-            let fixes: Vec<_> = issue.fixed_in.iter().map(String::as_str).collect();
-            let fix = match issue.fix {
-                FixState::Available => format!("fixed in {}", fixes.join(", ")),
-                _ => "no fix is listed".into(),
-            };
-            let _ = writeln!(
-                text,
-                "      {}  {}  {fix}",
-                label(&issue.severity),
-                ids.join(", ")
-            );
-        }
+        describe_row(text, row);
     }
     if saved.previous.is_some() {
         let inputs: Vec<_> = saved.changed_inputs.iter().map(label).collect();

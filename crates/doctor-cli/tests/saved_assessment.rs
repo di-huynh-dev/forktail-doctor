@@ -530,3 +530,174 @@ fn a_withdrawal_needs_a_decision_before_the_same_revision_passes() {
     let (code, report) = desk.gate();
     assert_eq!(code, Some(0), "{report}");
 }
+
+fn unreadable() -> Value {
+    let mut bad = advisory("HIGH", "2.x");
+    bad["id"] = json!("GHSA-aaaa-bbbb-0002");
+    bad["aliases"] = json!([]);
+    bad
+}
+
+#[test]
+fn a_known_problem_does_not_hide_an_advisory_that_could_not_be_read() {
+    let desk = Desk::new();
+    desk.allow();
+    desk.snapshot(
+        &json!([advisory("LOW", "2.0.0"), unreadable()]),
+        Some(1),
+        true,
+    );
+    let (code, saved) = desk.save();
+    assert_eq!(code, Some(3), "{saved}");
+    assert_eq!(saved["eligibility"]["eligible"], false);
+    let row = &saved["assessment"]["rows"][0];
+    assert_eq!(row["state"], "affected");
+    assert_eq!(row["is_complete"], false);
+    assert_eq!(
+        row["issues"][0]["ids"],
+        json!(["CVE-2099-0001", "GHSA-aaaa-bbbb-0001"])
+    );
+    assert_eq!(row["issues"][0]["severity_source"], "advisory_database");
+    assert_eq!(
+        row["unread"],
+        json!([{"ids": ["GHSA-aaaa-bbbb-0002"], "reason": "range_invalid"}])
+    );
+    let (code, report) = desk.gate();
+    assert_eq!(code, Some(4), "{report}");
+    let gaps = codes(&report, "gaps");
+    assert!(
+        gaps.iter().any(|gap| gap == "coverage_incomplete"),
+        "{gaps:?}"
+    );
+
+    let words = [
+        "assess",
+        "--lockfile",
+        "yarn.lock",
+        "--advisories",
+        "set.json",
+    ];
+    let command = |format: &str| {
+        let output = command(desk.app.path())
+            .args(words)
+            .args(["--format", format])
+            .output();
+        let output = output.unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
+    };
+    let (code, text) = command("json");
+    let report: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((code, &report["is_complete"]), (Some(3), &json!(false)));
+    assert_eq!(report["detection"]["incomplete"], 1);
+    let (_, text) = command("text");
+    assert!(
+        text.contains("could not read GHSA-aaaa-bbbb-0002: range invalid"),
+        "{text}"
+    );
+}
+
+#[test]
+fn copies_of_one_version_from_other_places_keep_their_own_results() {
+    let desk = Desk::new();
+    desk.allow();
+    let local = "\"left@file:../private-place/left\":\n  version \"1.5.0\"\n\n";
+    let odd = "odd@^1.0.0:\n  version \"1.02.3\"\n\nbare@^1.0.0:\n  resolved \"https://registry.example/bare.tgz\"\n";
+    desk.lock(
+        &format!("{LEFT}{local}{odd}"),
+        json!({"dependencies": {"left": "^1.0.0", "odd": "^1.0.0", "bare": "^1.0.0"}}),
+    );
+    desk.snapshot(&json!([advisory("LOW", "2.0.0")]), Some(1), true);
+    let (code, saved) = desk.save();
+    assert_eq!(code, Some(3), "{saved}");
+    let (_, shown) = desk.run(&["assessment", "--scope", "web", "--format", "json"]);
+    let rows = shown["assessment"]["rows"].as_array().unwrap();
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            json!([
+                row["name"],
+                row["version"],
+                row["raw_version"],
+                row["state"],
+                row["source"],
+                row["gap"],
+                row["entries"][0]["line"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        json!(rows),
+        json!([
+            ["left", "1.5.0", "1.5.0", "affected", "registry", null, 4],
+            [
+                "bare",
+                null,
+                null,
+                "unresolved",
+                "registry",
+                "version_missing",
+                13
+            ],
+            [
+                "left",
+                "1.5.0",
+                "1.5.0",
+                "unresolved",
+                "file",
+                "other_source",
+                7
+            ],
+            [
+                "odd",
+                null,
+                "1.02.3",
+                "unresolved",
+                "registry",
+                "version_unreadable",
+                10
+            ]
+        ])
+    );
+    assert!(!shown.to_string().contains("private-place"));
+    let (_, text) = desk.run(&["assessment", "--scope", "web"]);
+    let text = text.as_str().unwrap();
+    assert!(text.contains("unresolved  odd \"1.02.3\""), "{text}");
+    assert!(text.contains("from local file, lockfile line 7"), "{text}");
+    let (_, findings) = desk.run(&["findings", "--format", "json"]);
+    assert_eq!(
+        findings["findings"].as_array().unwrap().len(),
+        1,
+        "{findings}"
+    );
+}
+
+#[test]
+fn a_local_copy_only_blurs_a_result_when_the_registry_copy_is_gone() {
+    let local = "\"left@file:../left\":\n  version \"1.5.0\"\n\n";
+    let manifest = json!({"dependencies": {"left": "^1.0.0"}});
+    let withdrawn = |mut record: Value| {
+        record["withdrawn"] = json!("2026-01-01T00:00:00Z");
+        json!([record])
+    };
+    for (after, change) in [
+        (format!("{LEFT}{local}"), "no_longer_matched"),
+        (local.to_owned(), "unverified"),
+        (
+            format!("{}{local}", LEFT.replace("1.5.0", "3.0.0")),
+            "unverified",
+        ),
+    ] {
+        let desk = Desk::new();
+        desk.lock(&format!("{LEFT}{local}"), manifest.clone());
+        desk.snapshot(&json!([advisory("LOW", "2.0.0")]), Some(2), true);
+        assert_eq!(desk.save().0, Some(3));
+        desk.lock(&after, manifest.clone());
+        desk.snapshot(&withdrawn(advisory("LOW", "2.0.0")), Some(1), true);
+        let (_, saved) = desk.save();
+        let transitions = &saved["assessment"]["transitions"];
+        assert_eq!(transitions[0]["change"], change, "{after}{transitions}");
+    }
+}

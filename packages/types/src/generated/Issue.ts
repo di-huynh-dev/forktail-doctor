@@ -2,5 +2,6 @@
 import type { FixState } from "./FixState";
 import type { SafeText } from "./SafeText";
 import type { Severity } from "./Severity";
+import type { SeveritySource } from "./SeveritySource";
 
-export type Issue = { rule: string, ids: Array<string>, title: SafeText, severity: Severity, severity_label: SafeText | null, affected_range: SafeText | null, fix: FixState, fixed_in: Array<string>, reference: string | null, };
+export type Issue = { rule: string, ids: Array<string>, title: SafeText, severity: Severity, severity_label: SafeText | null, severity_source: SeveritySource | null, affected_range: SafeText | null, fix: FixState, fixed_in: Array<string>, reference: string | null, };

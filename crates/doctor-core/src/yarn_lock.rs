@@ -8,14 +8,16 @@ use serde_json::Value;
 
 use crate::{
     Error, Result,
-    identity::{digest, sha256_hex},
+    identity::{digest, digest_text, sha256_hex},
     input::{Limits, ReportBytes, parse_json},
     installed::{Installed, Package},
-    inventory::{Inventory, InventoryItem, InventorySummary},
+    inventory::{Inventory, InventoryItem, InventorySummary, LockEntry, PackageSource},
     model::{DependencyUse, Relationship},
+    text::SafeText,
 };
 
 pub(crate) const LOOKUP_COST: usize = 16;
+pub const PARSER: &str = "yarn_classic/2";
 const HEADER: &str = "# yarn lockfile v1";
 const DAMAGED: Error = Error::InvalidRecord(
     "the lockfile is not a readable yarn.lock from Yarn 1. Run yarn install and try again",
@@ -35,6 +37,8 @@ struct Entry {
     version: Option<String>,
     has_fields: bool,
     needs: Vec<(String, String)>,
+    resolved: Option<String>,
+    line: u32,
 }
 
 #[derive(Default)]
@@ -73,7 +77,12 @@ impl YarnLock {
         let text = std::str::from_utf8(lock.as_slice()).map_err(|_| Error::NotUtf8)?;
         let mut entries = parse_entries(text)?;
         entries.sort();
-        entries.dedup();
+        entries.dedup_by(|a, b| {
+            let line = std::mem::replace(&mut a.line, b.line);
+            let is_same = a == b;
+            a.line = line;
+            is_same
+        });
         let manifest_json = parse_json(manifest.as_slice(), limits)?;
         if !manifest_json.is_object() {
             return Err(BAD_MANIFEST);
@@ -152,8 +161,16 @@ impl YarnLock {
                 };
                 let name = entry.name();
                 let version = Version::parse(&package.version).ok().map(|v| v.to_string());
-                let unsupported = entry.has_other_source() || name.is_none() || version.is_none();
+                let raw_version = Some(SafeText::new(&package.version).to_string());
+                let (source, source_host) = entry.source();
+                let unsupported =
+                    source != PackageSource::Registry || name.is_none() || version.is_none();
                 InventoryItem {
+                    instance: Some(entry.instance()),
+                    raw_version: raw_version.filter(|version| !version.is_empty()),
+                    source: Some(source),
+                    source_host,
+                    entries: entry.references(source),
                     name,
                     version,
                     dependency_use: package.dependency_use,
@@ -163,12 +180,18 @@ impl YarnLock {
                 }
             })
             .collect();
-        components.sort();
+        components.sort_by(|a, b| {
+            let place = |item: &InventoryItem| (item.unsupported, item.dependency_use);
+            (&a.name, &a.version, place(a), a).cmp(&(&b.name, &b.version, place(b), b))
+        });
         components.dedup_by(|a, b| {
             if a.unsupported || b.unsupported || a.name != b.name || a.version != b.version {
                 return false;
             }
             b.relationship = b.relationship.min(a.relationship);
+            b.entries.append(&mut a.entries);
+            b.entries.sort_by_key(|entry| entry.line);
+            b.instance = b.instance.take().min(a.instance.take());
             b.dependency_use = match (a.dependency_use, b.dependency_use) {
                 (DependencyUse::Runtime, _) | (_, DependencyUse::Runtime) => DependencyUse::Runtime,
                 (DependencyUse::Development, DependencyUse::Development) => {
@@ -179,6 +202,7 @@ impl YarnLock {
             true
         });
         let summary = InventorySummary {
+            parser: PARSER.into(),
             lockfile_sha256: sha256_hex(lock.as_slice()),
             manifest_sha256: sha256_hex(manifest.as_slice()),
             components: components.len(),
@@ -225,10 +249,45 @@ impl Entry {
         (is_package_name(first) && self.patterns.iter().all(is_same)).then(|| first.to_owned())
     }
 
-    fn has_other_source(&self) -> bool {
-        let is_other = |(_, range): (&str, &str)| range.contains([':', '/']);
-        let mut patterns = self.patterns.iter();
-        patterns.any(|pattern| real_pattern(pattern).is_none_or(is_other))
+    fn source(&self) -> (PackageSource, Option<String>) {
+        let ranges = self.patterns.iter().map(|pattern| {
+            let range = real_pattern(pattern).map(|(_, range)| range);
+            range.map_or((PackageSource::Other, None), source_of)
+        });
+        let resolved = self.resolved.iter().map(|place| match source_of(place) {
+            (PackageSource::Url, _) => (PackageSource::Registry, None),
+            other => other,
+        });
+        ranges
+            .chain(resolved)
+            .find(|(source, _)| *source != PackageSource::Registry)
+            .unwrap_or((PackageSource::Registry, None))
+    }
+
+    fn instance(&self) -> String {
+        let patterns: BTreeSet<_> = self.patterns.iter().map(String::as_str).collect();
+        format!("i-{}", &digest_text(patterns)[..16])
+    }
+
+    fn references(&self, source: PackageSource) -> Vec<LockEntry> {
+        let patterns = self.patterns.iter().map(|pattern| {
+            let is_plain = real_pattern(pattern)
+                .is_some_and(|(_, range)| source_of(range).0 == PackageSource::Registry);
+            if is_plain {
+                return SafeText::new(pattern).to_string();
+            }
+            let name = split_pattern(pattern).map(|(name, _)| name);
+            let name = name
+                .filter(|name| is_package_name(name))
+                .unwrap_or("unknown");
+            format!("{name} ({})", source.label())
+        });
+        patterns
+            .map(|pattern| LockEntry {
+                pattern,
+                line: self.line,
+            })
+            .collect()
     }
 
     fn is_special(&self) -> bool {
@@ -279,6 +338,72 @@ impl Graph<'_> {
         }
         reached
     }
+}
+
+fn source_of(range: &str) -> (PackageSource, Option<String>) {
+    let hosted = [
+        ("github:", "github.com"),
+        ("gitlab:", "gitlab.com"),
+        ("bitbucket:", "bitbucket.org"),
+        ("gist:", "gist.github.com"),
+    ];
+    let known = hosted.iter().find(|(prefix, _)| range.starts_with(prefix));
+    if let Some((_, host)) = known {
+        return (PackageSource::Git, Some((*host).to_owned()));
+    }
+    let is_path = ["./", "../", "/", "~/"]
+        .iter()
+        .any(|start| range.starts_with(start));
+    if is_path || range.starts_with("file:") {
+        return (PackageSource::File, None);
+    }
+    if range.starts_with("link:") {
+        return (PackageSource::Link, None);
+    }
+    if let Some((scheme, rest)) = range.split_once("://") {
+        let place = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let is_git = scheme.starts_with("git") || scheme == "ssh" || {
+            let path = range.split(['?', '#']).next().unwrap_or_default();
+            path.ends_with(".git")
+        };
+        let source = match (is_git, scheme) {
+            (true, _) => PackageSource::Git,
+            (false, "http" | "https") => PackageSource::Url,
+            _ => PackageSource::Other,
+        };
+        return (source, host_of(place));
+    }
+    if let Some((_, place)) = range
+        .split_once('@')
+        .filter(|(user, _)| !user.contains(' '))
+    {
+        return match place.split_once(':') {
+            Some((host, _)) => (PackageSource::Git, host_of(host)),
+            None => (PackageSource::Other, None),
+        };
+    }
+    match (range.contains(':'), range.split('/').count()) {
+        (false, 1) => (PackageSource::Registry, None),
+        (false, 2) => (PackageSource::Git, Some("github.com".to_owned())),
+        _ => (PackageSource::Other, None),
+    }
+}
+
+const PUBLIC_HOSTS: [&str; 6] = [
+    "github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "gist.github.com",
+    "codeload.github.com",
+    "registry.npmjs.org",
+];
+
+fn host_of(place: &str) -> Option<String> {
+    let host = place.rsplit('@').next()?.split(':').next()?;
+    PUBLIC_HOSTS
+        .iter()
+        .find(|known| host.eq_ignore_ascii_case(known))
+        .map(|known| (*known).to_owned())
 }
 
 fn dependencies(manifest: &Value, list: &str) -> Result<Vec<(String, String)>> {
@@ -345,7 +470,7 @@ fn parse_entries(text: &str) -> Result<Vec<Entry>> {
     }
     let mut entries: Vec<Entry> = Vec::new();
     let mut in_needs = false;
-    for line in text.lines().map(str::trim_end) {
+    for (number, line) in (1..).zip(text.lines().map(str::trim_end)) {
         let body = line.trim_start();
         if body.is_empty() || body.starts_with('#') {
             continue;
@@ -355,6 +480,7 @@ fn parse_entries(text: &str) -> Result<Vec<Entry>> {
                 let keys = body.strip_suffix(':').ok_or(DAMAGED)?;
                 entries.push(Entry {
                     patterns: parse_patterns(keys)?,
+                    line: number,
                     ..Entry::default()
                 });
                 in_needs = false;
@@ -365,6 +491,8 @@ fn parse_entries(text: &str) -> Result<Vec<Entry>> {
                 in_needs = matches!(body, "dependencies:" | "optionalDependencies:");
                 if let Some(rest) = body.strip_prefix("version ") {
                     entry.version = Some(take_token(rest)?.0);
+                } else if let Some(rest) = body.strip_prefix("resolved ") {
+                    entry.resolved = Some(take_token(rest)?.0);
                 }
             }
             4 => {
@@ -624,5 +752,62 @@ mod tests {
         ] {
             assert_eq!(is_in_range(range, version), expected, "{range} {version}");
         }
+    }
+
+    #[test]
+    fn a_source_is_named_without_its_address_or_secrets() {
+        use PackageSource::{File, Git, Link, Other, Registry, Url};
+        for (range, source, host) in [
+            ("^1.0.0", Registry, None),
+            (">= 1 < 3", Registry, None),
+            ("latest", Registry, None),
+            ("acme/left#main", Git, Some("github.com")),
+            ("github:acme/left", Git, Some("github.com")),
+            ("git@git.example.com:acme/left.git", Git, None),
+            (
+                "git+https://me:s3cret@Git.example.com:8443/left.git#abc",
+                Git,
+                None,
+            ),
+            (
+                "https://s3cret@files.example.com/left.tgz?token=s3cret",
+                Url,
+                None,
+            ),
+            ("https://example.com/left.git", Git, None),
+            ("file:../left", File, None),
+            ("../left", File, None),
+            ("link:../left", Link, None),
+            (
+                "git+https://me:s3cret@GitHub.com:443/acme/left.git",
+                Git,
+                Some("github.com"),
+            ),
+            ("workspace:*", Other, None),
+        ] {
+            assert_eq!(
+                source_of(range),
+                (source, host.map(String::from)),
+                "{range}"
+            );
+        }
+        let lock = "\"left@git+https://me:s3cret@git.example.com/acme/left.git\":\n  version \"1.0.0\"\n  resolved \"git+https://me:s3cret@git.example.com/acme/left.git#abc\"\n";
+        let lock = lock_text(lock, "{}").unwrap();
+        let text = serde_json::to_string(lock.inventory()).unwrap();
+        assert!(!text.contains("s3cret") && !text.contains("acme"), "{text}");
+        let item = &lock.inventory().components[0];
+        assert_eq!(item.entries[0].pattern, "left (Git)");
+        assert_eq!(item.entries[0].line, 3);
+    }
+
+    #[test]
+    fn a_plain_range_that_resolves_to_git_is_not_a_registry_package() {
+        let lock = "left@^1.0.0:\n  version \"1.0.0\"\n  resolved \"git+ssh://git@example.com/left.git#abc\"\n";
+        let lock = lock_text(lock, r#"{"dependencies": {"left": "^1.0.0"}}"#).unwrap();
+        let item = &lock.inventory().components[0];
+        assert_eq!(
+            (item.source, item.unsupported),
+            (Some(PackageSource::Git), true)
+        );
     }
 }

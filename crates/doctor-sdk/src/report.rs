@@ -420,6 +420,7 @@ fn describe(
         scope: run.run().scope.to_string(),
         severity: finding.severity,
         reported_level: finding.original_severity.as_ref().map(ToString::to_string),
+        severity_source: run.severity_source(finding),
         rule: finding.rule_id.to_string(),
         title: finding.title.to_string(),
         package: component,
@@ -430,6 +431,7 @@ fn describe(
             .iter()
             .map(ToString::to_string)
             .collect(),
+        fix: run.fix_state(finding),
         advisories: finding.advisories.iter().map(ToString::to_string).collect(),
         usage: finding.dependency_use,
         brought_in_by: finding.brought_in_by.as_ref().map(ToString::to_string),

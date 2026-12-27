@@ -8,9 +8,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
+    detect::FixState,
     installed::Versions,
     inventory::Inventory,
-    model::{Category, Completeness, Component, Coverage, Finding, Run, RunStatus, Severity},
+    model::{
+        Category, Completeness, Component, Coverage, Finding, Origin, Run, RunStatus, Severity,
+        SeveritySource,
+    },
     schema::SCHEMA_VERSION,
 };
 
@@ -126,7 +130,26 @@ impl TryFrom<EvidenceDraft> for Evidence {
     }
 }
 
+fn severity_source(run: &Run, finding: &Finding) -> Option<SeveritySource> {
+    let is_report = run.origin == Origin::Imported && finding.original_severity.is_some();
+    finding
+        .severity_source
+        .or(is_report.then_some(SeveritySource::Tool))
+}
+
 impl Evidence {
+    pub fn severity_source(&self, finding: &Finding) -> Option<SeveritySource> {
+        severity_source(&self.run, finding)
+    }
+
+    pub fn fix_state(&self, finding: &Finding) -> Option<FixState> {
+        if !finding.reported_fixes.is_empty() {
+            return Some(FixState::Available);
+        }
+        let is_known = self.run.origin == Origin::Doctor && finding.severity_source.is_some();
+        is_known.then_some(FixState::Unavailable)
+    }
+
     pub fn new(draft: EvidenceDraft) -> Result<Self> {
         let EvidenceDraft {
             mut run,
@@ -142,6 +165,7 @@ impl Evidence {
             ));
         }
         for finding in &mut findings {
+            finding.severity_source = severity_source(&run, finding);
             if finding.category == Category::Secrets {
                 finding.title = finding.rule_id.clone();
                 finding.component = None;

@@ -1,5 +1,13 @@
 import { httpClient } from "@doctor/api-client";
-import type { Changes, CoverageRow, FindingRow, SavedCheck, Step, Transition } from "@doctor/types";
+import type {
+  Changes,
+  CoverageRow,
+  FindingRow,
+  Outcome,
+  SavedCheck,
+  Step,
+  Transition,
+} from "@doctor/types";
 import { expect, it } from "vitest";
 import {
   actionKey,
@@ -7,7 +15,9 @@ import {
   causeText,
   changeText,
   coverageLabel,
+  fixText,
   gap,
+  gapRow,
   gapTexts,
   link,
   reportText,
@@ -138,4 +148,39 @@ it("keeps a missing assessment apart from a zero result and unknown times apart 
   const details = { counts: { affected: 0 } } as SavedCheck["details"];
   expect(savedText({ ...check, state: "stale", details })).toBe("web · Stale · 0 affected");
   expect([null, 0, 3600, 7200 * 2].map(span)).toEqual(["unknown", "0 min", "60 min", "4 hours"]);
+});
+it("shows a known problem together with what could not be checked", () => {
+  const row = {
+    name: "left",
+    version: "1.0.0",
+    raw_version: "1.0.0",
+    state: "affected",
+    gap: "advisory_unreadable",
+    gaps: ["advisory_unreadable"],
+    source: "registry",
+    source_host: null,
+    entries: [{ pattern: "left@^1", line: 4 }],
+    unread: [{ ids: ["GHSA-1"], reason: "range_invalid" }],
+  } as unknown as Outcome;
+  const shown = gapRow(row);
+  expect(shown.title).toBe("left 1.0.0 · Affected, check not complete");
+  expect(shown.reasons).toEqual([
+    "An advisory for it could not be read",
+    "GHSA-1: a version range is invalid",
+  ]);
+  expect(shown.origin).toBe("Registry · lockfile line 4");
+  const raw = { ...row, version: null, raw_version: "1.02.3", state: "unresolved" } as Outcome;
+  expect(gapRow(raw).title).toBe('left "1.02.3" · Not compared');
+  const old = { ...raw, raw_version: null, source: null, gaps: [], entries: [], unread: [] } as Outcome;
+  expect(gapRow(old)).toEqual({
+    title: "left unknown version · Not compared",
+    reasons: ["An advisory for it could not be read"],
+    origin: "Source unknown",
+  });
+});
+it("tells a missing fix apart from an unknown one", () => {
+  const row = { fixes: [], fix: null } as unknown as FindingRow;
+  expect(fixText(row)).toBeNull();
+  expect(fixText({ ...row, fix: "unavailable" })).toBe("The advisory lists no fixed version");
+  expect(fixText({ ...row, fixes: ["2.0.0"], fix: "available" })).toBe("2.0.0");
 });

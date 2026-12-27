@@ -2,7 +2,10 @@
 import type { DependencyUse } from "./DependencyUse";
 import type { Gap } from "./Gap";
 import type { Issue } from "./Issue";
+import type { LockEntry } from "./LockEntry";
+import type { PackageSource } from "./PackageSource";
 import type { Relationship } from "./Relationship";
 import type { State } from "./State";
+import type { UnreadAdvisory } from "./UnreadAdvisory";
 
-export type Outcome = { name: string | null, version: string | null, dependency_use: DependencyUse, relationship: Relationship, state: State, gap: Gap | null, issues: Array<Issue>, };
+export type Outcome = { name: string | null, version: string | null, dependency_use: DependencyUse, relationship: Relationship, state: State, gap: Gap | null, gaps: Array<Gap>, is_complete: boolean | null, instance: string | null, raw_version: string | null, source: PackageSource | null, source_host: string | null, entries: Array<LockEntry>, issues: Array<Issue>, unread: Array<UnreadAdvisory>, };

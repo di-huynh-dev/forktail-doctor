@@ -25,7 +25,7 @@ test("saved assessments show their data, gaps and changes", async ({ page }) => 
     mkdirSync(shop);
     writeFileSync(
       join(shop, "yarn.lock"),
-      '# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version "1.5.0"\n\nright@^1.0.0:\n  resolved "https://example.com/right.tgz"\n',
+      '# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version "1.5.0"\n\nright@^1.0.0:\n  resolved "https://example.com/right.tgz"\n\n"left@file:../left":\n  version "1.5.0"\n',
     );
     writeFileSync(
       join(shop, "package.json"),
@@ -71,9 +71,12 @@ test("saved assessments show their data, gaps and changes", async ({ page }) => 
     const saved = page.getByRole("article", { name: "Saved assessment of web" });
     await expect(saved).toHaveAttribute("aria-current", "true");
     await expect(
-      saved.getByText("1 of 2 packages compared · 0 affected · 1 not affected · 1 not compared"),
+      saved.getByText("1 of 3 packages compared · 0 affected · 1 not affected · 2 not compared"),
     ).toBeVisible();
     await expect(saved.getByText(/right unknown version · Not compared/)).toBeVisible();
+    await expect(saved.getByText("The lockfile gives no version")).toBeVisible();
+    await expect(saved.getByText("left 1.5.0 · Not compared")).toBeVisible();
+    await expect(saved.getByText("Local file · lockfile line 10")).toBeVisible();
     await expect(saved.getByText(/Age 2 hours, limit 24 hours/)).toBeVisible();
     await expect(saved.getByText(/withdrawn. This is not a fix/)).toBeVisible();
     await expect(saved.getByText("Counts in the gate")).toBeVisible();

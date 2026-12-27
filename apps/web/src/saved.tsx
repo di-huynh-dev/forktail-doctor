@@ -2,6 +2,7 @@ import type { Monitoring, SavedCheck } from "@doctor/types";
 import { Badge, Panel } from "@doctor/ui";
 import {
   causeText,
+  gapRow,
   hours,
   label,
   link,
@@ -67,15 +68,21 @@ function Details({ check, project }: { check: SavedCheck; project: string }) {
       )}
       {found.unresolved.length > 0 && (
         <ul>
-          {found.unresolved.map((row) => (
-            <li key={`${row.name}@${row.version}`}>
-              {row.name ?? "Unknown package"} {row.version ?? "unknown version"} · Not compared ·{" "}
-              {label(row.gap ?? "unresolved")}
-            </li>
-          ))}
+          {found.unresolved.map((row, place) => {
+            const { title, reasons, origin } = gapRow(row);
+            return (
+              <li key={row.instance ?? `${row.name}@${row.version}:${place}`}>
+                {title}
+                {reasons.map((reason) => (
+                  <small key={reason}>{reason}</small>
+                ))}
+                <small>{origin}</small>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <Shown count={found.unresolved.length} total={counts.unresolved} />
+      <Shown count={found.unresolved.length} total={found.unresolved_total} />
       {found.transitions.length > 0 && (
         <ul>
           {found.transitions.map((change) => (
@@ -131,6 +138,7 @@ export function SavedAssessments({
                 {[
                   "Forktail Doctor",
                   found.matcher,
+                  found.parser ?? "Parser unknown",
                   `${found.is_reassessment ? "Reassessed" : "Assessed"} ${time(found.assessed_at)}`,
                   found.revision ? found.revision.slice(0, 8) : "No revision",
                   found.run_id,

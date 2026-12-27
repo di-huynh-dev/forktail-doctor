@@ -206,18 +206,7 @@ fn describe_detection(found: &Detection) -> String {
         text.push_str("Workspace membership is unknown. Packages of other workspaces may be missing from this result\n");
     }
     for row in found.rows.iter().filter(|r| r.state != State::NotAffected) {
-        let _ = writeln!(
-            text,
-            "  {}  {} {}  {}",
-            label(&row.state),
-            row.name.as_deref().unwrap_or("unknown"),
-            row.version.as_deref().unwrap_or("unknown"),
-            label(&row.dependency_use)
-        );
-        for issue in &row.issues {
-            let ids: Vec<_> = issue.iter().map(String::as_str).collect();
-            let _ = writeln!(text, "      {}", ids.join(", "));
-        }
+        crate::assessment::describe_row(&mut text, &row.clone().into());
     }
     text.push_str("The result covers only the advisories in this file. It does not show that a package is safe\n");
     text
@@ -750,6 +739,10 @@ pub fn finding(args: &Args) -> Result<Outcome, Failure> {
     line(
         "Severity from the tool",
         or_unknown(finding.original_severity.as_ref().map(ToString::to_string)),
+    );
+    line(
+        "Severity source",
+        or_unknown(finding.severity_source.as_ref().map(label)),
     );
     line("Category", label(&finding.category));
     line("Rule", finding.rule_id.to_string());
