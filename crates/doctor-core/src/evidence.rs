@@ -337,6 +337,7 @@ mod tests {
                 data: None,
                 inventory: None,
                 lockfile_digest: None,
+                tool_run: None,
                 scope_is_exact: true,
                 titles_are_checked: true,
             },

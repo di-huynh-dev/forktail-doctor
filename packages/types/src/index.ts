@@ -4,6 +4,7 @@ export type { Changes } from "./generated/Changes";
 export type { CountedReport } from "./generated/CountedReport";
 export type { Counts } from "./generated/Counts";
 export type { CoverageRow } from "./generated/CoverageRow";
+export type { Crosscheck } from "./generated/Crosscheck";
 export type { Event as CheckEvent } from "./generated/Event";
 export type { FindingRow } from "./generated/FindingRow";
 export type { Monitoring } from "./generated/Monitoring";

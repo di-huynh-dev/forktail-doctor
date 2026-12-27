@@ -398,7 +398,7 @@ const PUBLIC_HOSTS: [&str; 6] = [
     "registry.npmjs.org",
 ];
 
-fn host_of(place: &str) -> Option<String> {
+pub(crate) fn host_of(place: &str) -> Option<String> {
     let host = place.rsplit('@').next()?.split(':').next()?;
     PUBLIC_HOSTS
         .iter()

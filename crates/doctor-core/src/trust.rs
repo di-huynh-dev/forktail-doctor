@@ -223,6 +223,7 @@ pub fn attested_options(
         skipped: entry.skipped,
         confirm_complete: entry.complete,
         lockfile: None,
+        tool_run: None,
         data: None,
         attestation: Some(attestation),
         origin: Origin::Imported,

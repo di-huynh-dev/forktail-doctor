@@ -19,12 +19,15 @@ import {
   gap,
   gapRow,
   gapTexts,
+  inputText,
   link,
   reportText,
+  reviewRows,
   savedText,
   severityOrder,
   span,
   time,
+  toolsOf,
 } from "./model";
 
 it("distinguishes advisory age from report age and scope exclusions", () => {
@@ -183,4 +186,21 @@ it("tells a missing fix apart from an unknown one", () => {
   expect(fixText(row)).toBeNull();
   expect(fixText({ ...row, fix: "unavailable" })).toBe("The advisory lists no fixed version");
   expect(fixText({ ...row, fixes: ["2.0.0"], fix: "available" })).toBe("2.0.0");
+});
+it("shows one problem once and keeps the finding of each tool", () => {
+  const row = (id: string, review_key: string, tool: string, is_open = true) =>
+    ({ id, review_key, tool, is_open }) as FindingRow;
+  const rows = reviewRows([row("a", "k", "One", false), row("b", "k", "Two"), row("c", "c", "One")]);
+  expect(rows.map((each) => [each.id, each.twins.map((twin) => twin.id), toolsOf(each)])).toEqual([
+    ["b", ["a"], "Two + One"],
+    ["c", [], "One"],
+  ]);
+});
+it("keeps an unknown input apart from a different one", () => {
+  const input = { input: "advisory_data", doctor: null, other: null } as const;
+  expect([true, false, null].map((is_same) => inputText({ ...input, is_same }))).toEqual([
+    "Advisory data same",
+    "Advisory data different",
+    "Advisory data unknown",
+  ]);
 });

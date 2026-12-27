@@ -1,5 +1,6 @@
 mod args;
 mod assessment;
+mod crosscheck;
 mod dashboard;
 mod desk;
 mod evidence;
@@ -65,12 +66,18 @@ Reports
              Checks and keeps a local file of npm OSV records. The info file gives
              schema_version, source, format, ecosystem, sha256, complete and published_at
   advisories list  files in use, their age and failed attempts
-  import     --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit --input FILE [--scope NAME]
+  import     --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit|osv-scanner --input FILE
+             [--scope NAME] [--run-info FILE]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
              [--skipped N] [--confirm-complete] [--output text|json]
              A signed statement replaces the options that describe the report:
              --statement FILE --signature FILE
+             --run-info describes how osv-scanner ended
+  crosscheck [--scope NAME] [--format text|json]
+             Preview. Compares a saved assessment with an imported OSV-Scanner report of the
+             same scope and says why they differ. Exits with 4 when the inputs differ or a
+             report is incomplete
   report     [--latest | --run ID]
   findings   [--run ID | --all-runs] [--all-projects] [--revision SHA] [--tool NAME]
              [--category NAME] [--severity NAME] [--disposition NAME]
@@ -242,8 +249,15 @@ const COMMANDS: &[Entry] = &[
             "--signature",
             "--lockfile",
             "--manifest",
+            "--run-info",
         ],
         switches: &["--confirm-complete"],
+    },
+    Entry {
+        name: "crosscheck",
+        run: crosscheck::crosscheck,
+        options: &["--project", "--scope", "--format"],
+        switches: &[],
     },
     Entry {
         name: "report",

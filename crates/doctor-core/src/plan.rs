@@ -97,6 +97,22 @@ pub fn plan<'a>(
         };
         groups.entry(key).or_default().push(finding);
     }
+    let unattributed: Vec<_> = groups
+        .keys()
+        .filter(|key| key.0 == StepKind::UpdatePackage && key.2.is_some() && key.3.is_none())
+        .cloned()
+        .collect();
+    for key in unattributed {
+        let is_same = |other: &&Group<'_>| {
+            (other.0, &other.1, other.2) == (key.0, &key.1, key.2) && other.3.is_some()
+        };
+        let mut known = groups.keys().filter(is_same);
+        let (Some(parent), None) = (known.next().cloned(), known.next()) else {
+            continue;
+        };
+        let findings = groups.remove(&key).unwrap_or_default();
+        groups.entry(parent).or_default().extend(findings);
+    }
     let mut steps: Vec<_> = groups
         .into_iter()
         .map(|(key, group)| step(key, group, context))
@@ -113,7 +129,7 @@ pub fn plan<'a>(
     steps
 }
 
-fn package_name(component: &str) -> String {
+pub(crate) fn package_name(component: &str) -> String {
     let name = component.strip_prefix("pkg:npm/").unwrap_or(component);
     name.replacen("%40", "@", 1)
 }
@@ -156,7 +172,11 @@ fn step(
         category: group[0].category,
         severity: group[0].severity,
         reported_level: level(group[0]).map(str::to_string),
-        dependency_use: group[0].dependency_use,
+        dependency_use: group
+            .iter()
+            .map(|finding| finding.dependency_use)
+            .find(|usage| *usage != DependencyUse::Unknown)
+            .unwrap_or(DependencyUse::Unknown),
         subject,
         installed: installed.map(str::to_string),
         brought_in_by: brought_in_by.map(str::to_string),
@@ -359,6 +379,27 @@ mod tests {
             target.version.clone().or(later_than).unwrap()
         });
         (version, steps[0].without_target)
+    }
+
+    #[test]
+    fn a_report_without_a_parent_joins_the_only_known_one() {
+        let from = |id, parent: Option<&str>| {
+            let mut finding = finding("left", &Issue { id, ..ISSUE });
+            finding.brought_in_by = parent.map(SafeText::new);
+            finding.dependency_use = match parent {
+                Some(_) => DependencyUse::Runtime,
+                None => DependencyUse::Unknown,
+            };
+            finding
+        };
+        let steps = |findings: &[Finding]| plan(findings, &ProjectContext::default());
+        let one = steps(&[from(1, None), from(2, Some("app"))]);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].findings.len(), 2);
+        assert_eq!(one[0].brought_in_by.as_deref(), Some("app"));
+        assert_eq!(one[0].dependency_use, DependencyUse::Runtime);
+        let unclear = steps(&[from(1, None), from(2, Some("app")), from(3, Some("tool"))]);
+        assert_eq!(unclear.len(), 3);
     }
 
     #[test]

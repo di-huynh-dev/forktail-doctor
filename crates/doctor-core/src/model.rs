@@ -242,6 +242,8 @@ pub struct Run {
     pub inventory: Option<crate::inventory::InventorySummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lockfile_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_run: Option<crate::tool_run::ToolRun>,
     #[serde(default)]
     pub scope_is_exact: bool,
     #[serde(default)]
@@ -373,6 +375,14 @@ pub struct Component {
     pub version: Option<SafeText>,
     pub purl: Option<SafeText>,
     pub relationship: Relationship,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecosystem: Option<SafeText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::inventory::PackageSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<crate::detect::Gap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

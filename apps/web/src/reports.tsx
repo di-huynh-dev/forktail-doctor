@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Basis } from "./basis";
+import { Crosschecks } from "./crosscheck";
 import {
   actionKey,
   actionLink,
@@ -325,6 +326,7 @@ export function Coverage({ report, query }: Props & { query?: string }) {
       {(!area || area === "dependencies") && (
         <>
           <SavedAssessments checks={report.saved} run={run} project={report.project.id} />
+          <Crosschecks checks={report.crosschecks} />
           <MonitoringPanel items={report.monitoring} />
         </>
       )}

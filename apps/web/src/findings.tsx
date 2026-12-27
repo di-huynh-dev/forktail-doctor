@@ -20,25 +20,31 @@ import {
   levels,
   link,
   matches,
+  type ReviewRow,
+  reviewRows,
   severitySources,
   stepNotes,
   stepTitle,
   time,
+  toolsOf,
 } from "./model";
 
 const subject = (f: FindingRow) => f.package || f.title || f.rule;
 function Detail({
   report,
   finding: f,
+  open,
   close,
 }: {
   report: Report;
   finding: FindingRow;
+  open: (row: FindingRow) => void;
   close: () => void;
 }) {
   const [decision, setDecision] = useState("acknowledged");
   const [copied, setCopied] = useState("");
   const step = report.steps.find((s) => belongsToStep(f, s));
+  const twins = report.findings.filter((row) => row.review_key === f.review_key && row.id !== f.id);
   const command = [
     `forktail-doctor decide --finding ${f.id} --disposition ${decision}`,
     decision !== "acknowledged" && '--reason "Say why"',
@@ -97,6 +103,26 @@ function Detail({
         <a className="action" target="_blank" rel="noopener noreferrer" href={f.reference}>
           Open reference ↗
         </a>
+      )}
+      {twins.length > 0 && (
+        <section>
+          <h2>Also reported by</h2>
+          <p>Each report keeps its own finding and needs its own decision.</p>
+          <ul>
+            {twins.map((row) => (
+              <li key={row.id}>
+                <button className="subject" type="button" onClick={() => open(row)}>
+                  <strong>{row.tool}</strong>
+                  <small>
+                    {[label(row.severity), row.rule, fixText(row), label(row.status)]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <section className="decision">
         <h2>Record a decision</h2>
@@ -160,9 +186,11 @@ export function Findings({
   const data = useMemo(() => {
     const p = new URLSearchParams(query);
     if (p.has("action") && !action) return [];
-    return report.findings.filter((row) => (!action || belongsToStep(row, action)) && matches(row, p));
+    return reviewRows(
+      report.findings.filter((row) => (!action || belongsToStep(row, action)) && matches(row, p)),
+    );
   }, [query, report.findings, action]);
-  const columns = useMemo<ColumnDef<FindingRow>[]>(
+  const columns = useMemo<ColumnDef<ReviewRow>[]>(
     () => [
       {
         header: "Severity",
@@ -177,7 +205,7 @@ export function Findings({
           <button className="subject" type="button" onClick={() => select(f)}>
             <strong>{subject(f)}</strong>
             <small>
-              {f.place || f.rule} · {f.tool}
+              {f.place || f.rule} · {toolsOf(f)}
             </small>
           </button>
         ),
@@ -335,7 +363,15 @@ export function Findings({
           </footer>
         )}
       </Panel>
-      {selected && <Detail report={report} finding={selected} close={() => select(null)} />}
+      {selected && (
+        <Detail
+          key={selected.id}
+          report={report}
+          finding={selected}
+          open={select}
+          close={() => select(null)}
+        />
+      )}
     </>
   );
 }

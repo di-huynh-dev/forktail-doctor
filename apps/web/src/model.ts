@@ -5,6 +5,7 @@ import type {
   CountedReport,
   Counts,
   CoverageRow,
+  Crosscheck,
   FindingRow,
   Outcome,
   OutcomeCounts,
@@ -155,6 +156,25 @@ export function gapRow(row: Outcome) {
       .join(" · "),
   };
 }
+const inputs: Record<Crosscheck["alignment"][number]["input"], string> = {
+  revision: "Revision",
+  scope: "Scope",
+  advisory_data: "Advisory data",
+  lockfile: "Lockfile",
+};
+export const inputText = ({ input, is_same }: Crosscheck["alignment"][number]) =>
+  `${inputs[input]} ${is_same === null ? "unknown" : is_same ? "same" : "different"}`;
+export type ReviewRow = FindingRow & { twins: FindingRow[] };
+export function reviewRows(rows: FindingRow[]): ReviewRow[] {
+  const groups = new Map<string, FindingRow[]>();
+  for (const row of rows) groups.set(row.review_key, [...(groups.get(row.review_key) ?? []), row]);
+  return [...groups.values()].flatMap((group) => {
+    const main = group.find((row) => row.is_open) ?? group[0];
+    return main ? [{ ...main, twins: group.filter((row) => row !== main) }] : [];
+  });
+}
+export const toolsOf = (row: ReviewRow) =>
+  [...new Set([row, ...row.twins].map((each) => each.tool))].join(" + ");
 export const fixText = (row: FindingRow) =>
   row.fixes.length
     ? row.fixes.join(", ")
@@ -270,7 +290,7 @@ export function belongsToStep(row: FindingRow, s: Step) {
       row.category === "dependencies" &&
       row.package === s.subject &&
       row.installed === s.installed &&
-      row.brought_in_by === s.brought_in_by
+      (row.brought_in_by === null || row.brought_in_by === s.brought_in_by)
     );
   return row.rule === s.subject;
 }

@@ -8,6 +8,7 @@ use crate::{
 use doctor_core::{
     Error, Result,
     context::ProjectContext,
+    crosscheck::review_keys,
     evidence::{Counts, Evidence},
     model::{Category, Decision, Disposition, Finding, FindingId, Origin, ProjectId, RunId},
     plan::plan,
@@ -415,6 +416,7 @@ fn describe(
     });
     FindingRow {
         id: finding.id.clone(),
+        review_key: finding.id.as_str().into(),
         category: finding.category,
         tool: run.run().producer.name.to_string(),
         scope: run.run().scope.to_string(),
@@ -530,6 +532,12 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         }
         open.extend(is_counted);
     }
+    let shown = latest
+        .iter()
+        .flat_map(|run| run.findings().iter().map(move |finding| (run, finding)));
+    for ((_, _, row), key) in findings.iter_mut().zip(review_keys(shown)) {
+        row.review_key = key;
+    }
     findings.sort_by_key(|(severity, place, _)| (*severity, *place));
     let mut categories = SECURITY_CATEGORIES.to_vec();
     categories.extend(
@@ -573,6 +581,7 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         steps: plan(open.iter().copied(), &context_of(&latest, &scans)),
         coverage: coverage(&latest, newest_scan, &superseded, now, &live),
         saved: saved_checks(store, &project.id, &latest, &live.policy, now)?,
+        crosschecks: store.crosschecks(&project.id, &latest)?,
         monitoring: store.monitoring(&project.id, now, live.policy.max_age())?,
         assessment: live.assessment,
         coverage_policy: live.policy,

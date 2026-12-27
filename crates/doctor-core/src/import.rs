@@ -12,8 +12,9 @@ use crate::{
         Category, Completeness, Component, Coverage, Finding, Origin, Producer, ProjectId,
         Revision, RevisionConfidence, Run, RunId, RunStatus, scope_name,
     },
-    npm_audit, sarif,
+    npm_audit, osv_scanner, sarif,
     text::SafeText,
+    tool_run::ToolRun,
     trust::Attestation,
     yarn_audit,
 };
@@ -28,6 +29,7 @@ pub enum ReportFormat {
     BunAudit,
     YarnAudit,
     NpmAudit,
+    OsvScanner,
 }
 
 impl ReportFormat {
@@ -37,6 +39,7 @@ impl ReportFormat {
         ("bun-audit", ReportFormat::BunAudit),
         ("yarn-audit", ReportFormat::YarnAudit),
         ("npm-audit", ReportFormat::NpmAudit),
+        ("osv-scanner", ReportFormat::OsvScanner),
     ];
 
     pub fn name(self) -> &'static str {
@@ -47,7 +50,10 @@ impl ReportFormat {
     }
 
     fn is_package_audit(self) -> bool {
-        matches!(self, Self::BunAudit | Self::YarnAudit | Self::NpmAudit)
+        matches!(
+            self,
+            Self::BunAudit | Self::YarnAudit | Self::NpmAudit | Self::OsvScanner
+        )
     }
 }
 
@@ -64,6 +70,7 @@ pub struct ImportOptions {
     pub attestation: Option<Attestation>,
     pub lockfile: Option<Installed>,
     pub data: Option<crate::model::AdvisoryData>,
+    pub tool_run: Option<ToolRun>,
     pub origin: Origin,
 }
 
@@ -109,7 +116,7 @@ pub fn import_report(
     if context.options.data.is_some() {
         if !format.is_package_audit() {
             return Err(Error::InvalidRecord(
-                "--data-info is only supported for yarn-audit, bun-audit and npm-audit",
+                "--data-info is only supported for yarn-audit, bun-audit, npm-audit and osv-scanner",
             ));
         }
         if context.options.attestation.is_some() {
@@ -121,12 +128,24 @@ pub fn import_report(
     if context.options.lockfile.is_some() {
         if !format.is_package_audit() {
             return Err(Error::InvalidRecord(
-                "--lockfile works only with bun-audit, yarn-audit and npm-audit reports",
+                "--lockfile works only with bun-audit, yarn-audit, npm-audit and osv-scanner reports",
             ));
         }
         if context.options.attestation.is_some() {
             return Err(Error::Conflict(
                 "a lockfile cannot be added to a signed report, because the signature does not cover it",
+            ));
+        }
+    }
+    if context.options.tool_run.is_some() {
+        if format != ReportFormat::OsvScanner {
+            return Err(Error::InvalidRecord(
+                "--run-info works only with osv-scanner reports",
+            ));
+        }
+        if context.options.attestation.is_some() {
+            return Err(Error::Conflict(
+                "a run description cannot be added to a signed report, because the signature does not cover it",
             ));
         }
     }
@@ -137,6 +156,7 @@ pub fn import_report(
         ReportFormat::BunAudit => bun_audit::parse(&json()?, context, limits)?,
         ReportFormat::YarnAudit => yarn_audit::parse(bytes, context, limits)?,
         ReportFormat::NpmAudit => npm_audit::parse(&json()?, context, limits)?,
+        ReportFormat::OsvScanner => osv_scanner::parse(bytes, context, limits)?,
     };
     let input_sha256 = sha256_hex(bytes.as_slice());
     let mut slots: HashMap<(String, Option<String>), usize> = HashMap::new();
@@ -219,6 +239,7 @@ fn import_key(
     });
     let origin =
         (options.origin != Origin::Imported).then(|| format!("origin {:?}", options.origin));
+    let tool_run = options.tool_run.as_ref().map(|run| format!("run {run:?}"));
     let exact = scopes
         .iter()
         .any(SafeText::may_have_changed)
@@ -236,7 +257,8 @@ fn import_key(
             .chain(lockfile.as_deref())
             .chain(exact)
             .chain(metadata.as_deref())
-            .chain(origin.as_deref()),
+            .chain(origin.as_deref())
+            .chain(tool_run.as_deref()),
     )
 }
 
@@ -305,6 +327,7 @@ fn build(
                 .as_ref()
                 .and_then(|lock| lock.summary.clone()),
             lockfile_digest: options.lockfile.as_ref().map(|lock| lock.digest.clone()),
+            tool_run: options.tool_run.clone(),
             scope_is_exact: true,
             titles_are_checked: true,
         },

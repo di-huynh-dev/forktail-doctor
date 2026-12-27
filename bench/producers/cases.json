@@ -1,0 +1,1828 @@
+{
+  "version": 1,
+  "tool": "OSV-Scanner",
+  "report_shape": "2.8.1",
+  "is_captured_output": false,
+  "cases": [
+    {
+      "name": "affected",
+      "topic": "affected",
+      "why": "Both tools read the same range and report the same advisory.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported"
+        },
+        "differences": {},
+        "agreement": {
+          "shared": 1,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "zero-match",
+      "topic": "zero_match",
+      "why": "The only advisory starts at 5.0.0. The other tool lists the package without a finding, which is not a checked negative.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0002-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 2",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "5.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                }
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 0,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "not_affected"
+        },
+        "other": {
+          "left 1.0.0": "no_finding_reported"
+        },
+        "differences": {},
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "missing-git-cache",
+      "topic": "missing_data",
+      "why": "The other tool needs a GIT cache for the Git package and has only npm data, so it ends with 127. The Git package stays outside the assessed scope of both tools.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n\n\"right@git+https://git.example.invalid/acme/right.git#abc\":\n  version \"1.0.0\"\n  resolved \"git+https://git.example.invalid/acme/right.git#abc\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0",
+          "right": "git+https://git.example.invalid/acme/right.git#abc"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              },
+              {
+                "package": {
+                  "name": "right",
+                  "version": "",
+                  "ecosystem": "",
+                  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                }
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 127,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": [
+          {
+            "code": "missing_cache",
+            "ecosystem": "GIT"
+          }
+        ]
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected",
+          "right 1.0.0": "unresolved"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported",
+          "right 1.0.0": "not_settled"
+        },
+        "differences": {
+          "right 1.0.0": [
+            "missing_data"
+          ]
+        },
+        "agreement": {
+          "shared": 1,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "partial",
+        "out_of_scope": 1,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "partial-report",
+      "topic": "extraction",
+      "why": "The other tool ended with an error after the first package. The second package is absent, not clean.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n\nother@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/other/-/other-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0",
+          "other": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 127,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": [
+          {
+            "code": "unreadable_file"
+          }
+        ]
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected",
+          "other 1.0.0": "not_affected"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported",
+          "other 1.0.0": null
+        },
+        "differences": {
+          "other 1.0.0": [
+            "extraction"
+          ]
+        },
+        "agreement": {
+          "shared": 1,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "partial",
+        "out_of_scope": 0,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "range-limit",
+      "topic": "advisory_interpretation",
+      "why": "A limit is exclusive, so 1.0.0 is outside a range with limit 1.0.0.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0003-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 3",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "limit": "1.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0003-aaaa",
+                    "aliases": [],
+                    "summary": "Synthetic problem 3",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "limit": "1.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0003-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0003-aaaa"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "not_affected"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "advisory_interpretation"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 1
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "same-version-boundary",
+      "topic": "advisory_interpretation",
+      "why": "introduced and last_affected name the same version, so only 1.0.0 itself is affected and 1.5.0 is not.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.5.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.5.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0004-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 4",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "1.0.0"
+                    },
+                    {
+                      "last_affected": "1.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.5.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0004-aaaa",
+                    "aliases": [],
+                    "summary": "Synthetic problem 4",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "1.0.0"
+                              },
+                              {
+                                "last_affected": "1.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0004-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0004-aaaa"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.5.0": "not_affected"
+        },
+        "other": {
+          "left 1.5.0": "findings_reported"
+        },
+        "differences": {
+          "left 1.5.0": [
+            "advisory_interpretation"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 1
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "malformed-advisory-silent",
+      "topic": "missing_data",
+      "why": "The fixed version is not SemVer, so nobody can tell whether 1.0.0 is affected. Silence is not an answer.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0005-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 5",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.x"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                }
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 0,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "unresolved"
+        },
+        "other": {
+          "left 1.0.0": "no_finding_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "missing_data"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "malformed-advisory-reported",
+      "topic": "advisory_interpretation",
+      "why": "The fixed version is not SemVer. The other tool still reports the advisory, and Doctor leaves it open.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0005-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 5",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.x"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0005-aaaa",
+                    "aliases": [],
+                    "summary": "Synthetic problem 5",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.x"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0005-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0005-aaaa"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "unresolved"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "advisory_interpretation"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 1
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "registry-and-local-copy",
+      "topic": "source_identity",
+      "why": "An npm advisory describes the registry package only. The local copy with the same name and version stays unresolved.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n\n\"left@file:../left\":\n  version \"1.0.0\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              },
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected",
+          "left 1.0.0 (file)": "unresolved"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported",
+          "left 1.0.0 (file)": "findings_reported"
+        },
+        "differences": {
+          "left 1.0.0 (file)": [
+            "source_identity"
+          ]
+        },
+        "agreement": {
+          "shared": 1,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 1,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "split-group",
+      "topic": "grouping",
+      "why": "Both advisories share CVE-2099-0006, so they are one problem. The other tool lists them as two groups.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0006-aaaa",
+          "aliases": [
+            "CVE-2099-0006"
+          ],
+          "summary": "Synthetic problem 6",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "GHSA-test-0007-aaaa",
+          "aliases": [
+            "CVE-2099-0006"
+          ],
+          "summary": "Synthetic problem 7",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0006-aaaa",
+                    "aliases": [
+                      "CVE-2099-0006"
+                    ],
+                    "summary": "Synthetic problem 6",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "id": "GHSA-test-0007-aaaa",
+                    "aliases": [
+                      "CVE-2099-0006"
+                    ],
+                    "summary": "Synthetic problem 7",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0006-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0006-aaaa",
+                      "CVE-2099-0006"
+                    ],
+                    "max_severity": ""
+                  },
+                  {
+                    "ids": [
+                      "GHSA-test-0007-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0007-aaaa",
+                      "CVE-2099-0006"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected"
+        },
+        "other": {
+          "left 1.0.0": "findings_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "grouping"
+          ]
+        },
+        "agreement": {
+          "shared": 1,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "raw-version-text",
+      "topic": "advisory_interpretation",
+      "why": "1.2 is not SemVer. Doctor keeps the text and leaves the package open instead of reading it as 1.2.0.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.2\"\n  resolved \"https://registry.example.invalid/left/-/left-1.2.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.2",
+                  "ecosystem": "npm"
+                },
+                "vulnerabilities": [
+                  {
+                    "id": "GHSA-test-0001-aaaa",
+                    "aliases": [
+                      "CVE-2099-0001"
+                    ],
+                    "summary": "Synthetic problem 1",
+                    "database_specific": {
+                      "severity": "HIGH"
+                    },
+                    "affected": [
+                      {
+                        "package": {
+                          "ecosystem": "npm",
+                          "name": "left"
+                        },
+                        "ranges": [
+                          {
+                            "type": "SEMVER",
+                            "events": [
+                              {
+                                "introduced": "0"
+                              },
+                              {
+                                "fixed": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "groups": [
+                  {
+                    "ids": [
+                      "GHSA-test-0001-aaaa"
+                    ],
+                    "aliases": [
+                      "GHSA-test-0001-aaaa",
+                      "CVE-2099-0001"
+                    ],
+                    "max_severity": ""
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 1,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.2": "unresolved"
+        },
+        "other": {
+          "left 1.2": "findings_reported"
+        },
+        "differences": {
+          "left 1.2": [
+            "advisory_interpretation"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 1
+        },
+        "osv_status": "partial",
+        "out_of_scope": 0,
+        "exit_code": 4
+      }
+    },
+    {
+      "name": "version-text-differs",
+      "topic": "source_identity",
+      "why": "The other tool names another version of the package, so the two entries are not the same package.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0002-aaaa",
+          "aliases": [],
+          "summary": "Synthetic problem 2",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "5.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.1",
+                  "ecosystem": "npm"
+                }
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 0,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "same",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "not_affected"
+        },
+        "other": {
+          "left 1.0.0": null,
+          "left 1.0.1": "no_finding_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "source_identity"
+          ],
+          "left 1.0.1": [
+            "source_identity"
+          ]
+        },
+        "agreement": {
+          "shared": 0,
+          "only_doctor": 0,
+          "only_other": 0
+        },
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "other-snapshot",
+      "topic": "missing_data",
+      "why": "The tools read different advisory files, so agreement is not counted.",
+      "lockfile": "# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.example.invalid/left/-/left-1.0.0.tgz\"\n",
+      "manifest": {
+        "dependencies": {
+          "left": "^1.0.0"
+        }
+      },
+      "advisories": [
+        {
+          "id": "GHSA-test-0001-aaaa",
+          "aliases": [
+            "CVE-2099-0001"
+          ],
+          "summary": "Synthetic problem 1",
+          "database_specific": {
+            "severity": "HIGH"
+          },
+          "affected": [
+            {
+              "package": {
+                "ecosystem": "npm",
+                "name": "left"
+              },
+              "ranges": [
+                {
+                  "type": "SEMVER",
+                  "events": [
+                    {
+                      "introduced": "0"
+                    },
+                    {
+                      "fixed": "2.0.0"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "osv_report": {
+        "results": [
+          {
+            "source": {
+              "path": "yarn.lock",
+              "type": "lockfile"
+            },
+            "packages": [
+              {
+                "package": {
+                  "name": "left",
+                  "version": "1.0.0",
+                  "ecosystem": "npm"
+                }
+              }
+            ]
+          }
+        ],
+        "experimental_config": {
+          "licenses": {
+            "summary": false,
+            "allowlist": null
+          }
+        }
+      },
+      "osv_run": {
+        "schema_version": 1,
+        "tool_version": "2.8.1",
+        "exit_code": 0,
+        "lists_all_packages": true,
+        "ecosystems": [
+          "npm"
+        ],
+        "diagnostics": []
+      },
+      "osv_data": "other",
+      "expected": {
+        "doctor": {
+          "left 1.0.0": "affected"
+        },
+        "other": {
+          "left 1.0.0": "no_finding_reported"
+        },
+        "differences": {
+          "left 1.0.0": [
+            "missing_data"
+          ]
+        },
+        "agreement": null,
+        "osv_status": "complete",
+        "out_of_scope": 0,
+        "exit_code": 4
+      }
+    }
+  ]
+}

@@ -11,6 +11,10 @@ mod types;
 pub use doctor_core::{
     Error, Result,
     assessment::{Assessment, Freshness, ScopeCoverage, UnitResult, UnitState, UnitTotals},
+    crosscheck::{
+        Agreement, Alignment, Compared, ComparedPackage, Crosscheck, Difference, DifferenceKind,
+        Identities, ReportedState, SharedInput,
+    },
     data_info::DataAge,
     detect::{Excluded, FixState, Gap, Issue, State, UnreadAdvisory, UnreadReason},
     evidence::Counts,
@@ -26,6 +30,7 @@ pub use doctor_core::{
     saved::{ChangedInput, DataEvent, Delays, Outcome, OutcomeCounts, Transition},
     scan::ScanState,
     store::Monitoring,
+    tool_run::{Diagnostic, DiagnosticCode, ToolOutcome, ToolRun},
 };
 use doctor_core::{
     model::ProjectId,

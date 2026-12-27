@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AdvisoryData, Assessment, Attempt, Category, Change, ChangedInput, Counts, DataAge, Delays,
-    DependencyUse, Disposition, Excluded, FindingId, FixState, Freshness, Monitoring, Origin,
-    Outcome, OutcomeCounts, Policy, Provenance, Reason, ScanState, Severity, SeveritySource, Step,
-    Transition, Verdict,
+    AdvisoryData, Assessment, Attempt, Category, Change, ChangedInput, Counts, Crosscheck, DataAge,
+    Delays, DependencyUse, Disposition, Excluded, FindingId, FixState, Freshness, Monitoring,
+    Origin, Outcome, OutcomeCounts, Policy, Provenance, Reason, ScanState, Severity,
+    SeveritySource, Step, Transition, Verdict,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -57,6 +57,7 @@ pub struct Report {
     pub coverage_policy: Policy,
     pub gate: Option<Gate>,
     pub saved: Vec<SavedCheck>,
+    pub crosschecks: Vec<Crosscheck>,
     pub monitoring: Vec<Monitoring>,
     pub history: Vec<Event>,
     pub history_is_shortened: bool,
@@ -156,6 +157,7 @@ pub enum FindingStatus {
 #[derive(Debug, Serialize)]
 pub struct FindingRow {
     pub id: FindingId,
+    pub review_key: String,
     pub category: Category,
     pub tool: String,
     pub scope: String,

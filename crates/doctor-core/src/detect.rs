@@ -43,6 +43,7 @@ pub enum Gap {
     VersionUnreadable,
     AdvisoryUnreadable,
     VersionMissing,
+    DataMissing,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -151,7 +152,22 @@ impl FixState {
 }
 
 impl Issue {
-    fn joined(parts: Vec<Self>) -> Option<Self> {
+    pub(crate) fn unknown(id: &str) -> Self {
+        Self {
+            rule: SafeText::new(id).to_string(),
+            ids: BTreeSet::new(),
+            title: SafeText::new(id),
+            severity: Severity::Unknown,
+            severity_label: None,
+            severity_source: None,
+            affected_range: None,
+            fix: FixState::Unavailable,
+            fixed_in: BTreeSet::new(),
+            reference: None,
+        }
+    }
+
+    pub(crate) fn joined(parts: Vec<Self>) -> Option<Self> {
         if parts.len() < 2 {
             return parts.into_iter().next();
         }
@@ -177,7 +193,7 @@ impl Issue {
     }
 }
 
-fn groups<'a>(lists: impl Iterator<Item = &'a BTreeSet<String>>) -> Vec<Vec<usize>> {
+pub fn groups<'a>(lists: impl Iterator<Item = &'a BTreeSet<String>>) -> Vec<Vec<usize>> {
     fn root(parents: &mut [usize], mut place: usize) -> usize {
         while parents[place] != place {
             parents[place] = parents[parents[place]];
@@ -361,9 +377,71 @@ fn read_severity(record: &Value) -> Option<Rating> {
         .or_else(scored)
 }
 
-fn rule_of(ids: &BTreeSet<String>) -> String {
+pub(crate) fn rule_of(ids: &BTreeSet<String>) -> String {
     let rank = |id: &&String| (!id.starts_with("GHSA-"), !id.starts_with("CVE-"));
     ids.iter().min_by_key(rank).cloned().unwrap_or_default()
+}
+
+impl Record {
+    fn read(record: &Value) -> Result<Self> {
+        let id = record["id"].as_str().ok_or(SHAPE)?;
+        let aliases = list(&record["aliases"]).iter().filter_map(Value::as_str);
+        let ids = aliases.chain([id]);
+        Ok(Self {
+            title: SafeText::new(record["summary"].as_str().unwrap_or(id)),
+            severity: read_severity(record),
+            reference: list(&record["references"])
+                .iter()
+                .find_map(|reference| HttpUrl::parse(reference["url"].as_str()?)),
+            ids: ids.map(|id| SafeText::new(id).to_string()).collect(),
+        })
+    }
+
+    fn issue(&self, entry: Option<&Affected>, version: Option<&Version>) -> Issue {
+        let severity = self.severity.as_ref();
+        let severity = severity.or_else(|| entry?.severity.as_ref());
+        let fixes = entry
+            .zip(version)
+            .map(|(entry, version)| entry.fixes(version));
+        let fixed_in: BTreeSet<_> = fixes.into_iter().flatten().collect();
+        let range = entry.filter(|entry| version.is_some() || entry.unread.is_none());
+        Issue {
+            rule: rule_of(&self.ids),
+            ids: self.ids.clone(),
+            title: self.title.clone(),
+            severity: severity.map_or(Severity::Unknown, |(severity, ..)| *severity),
+            severity_label: severity.map(|(_, label, _)| label.clone()),
+            severity_source: severity.map(|(.., source)| *source),
+            affected_range: range.map(|entry| SafeText::new(&entry.range())),
+            fix: FixState::of(&fixed_in),
+            fixed_in,
+            reference: self.reference.clone(),
+        }
+    }
+}
+
+pub(crate) fn issue_of(
+    record: &Value,
+    ecosystem: &str,
+    name: &str,
+    version: Option<&str>,
+) -> Option<Issue> {
+    let version = version.and_then(|version| Version::parse(version).ok());
+    let entries: Vec<_> = list(&record["affected"])
+        .iter()
+        .filter(|entry| {
+            let package = &entry["package"];
+            package["name"].as_str() == Some(name)
+                && package["ecosystem"].as_str() == Some(ecosystem)
+        })
+        .map(Affected::read)
+        .collect();
+    let applied = version
+        .as_ref()
+        .and_then(|version| entries.iter().find(|entry| entry.applies(version)));
+    let entry = applied.or(entries.first());
+    let record = Record::read(record).ok()?;
+    Some(record.issue(entry, version.as_ref()))
 }
 
 impl Affected {
@@ -453,9 +531,6 @@ impl AdvisorySet {
                 set.withdrawn.insert(SafeText::new(id).to_string());
                 continue;
             }
-            let aliases = list(&record["aliases"]).iter().filter_map(Value::as_str);
-            let ids = aliases.chain([id]);
-            let ids = ids.map(|id| SafeText::new(id).to_string()).collect();
             let mut is_other = true;
             for affected in affected.filter(|list| !list.is_empty()).ok_or(SHAPE)? {
                 let package = &affected["package"];
@@ -467,14 +542,7 @@ impl AdvisorySet {
                 }
             }
             set.excluded.other_ecosystem += usize::from(is_other);
-            set.records.push(Record {
-                title: SafeText::new(record["summary"].as_str().unwrap_or(id)),
-                severity: read_severity(record),
-                reference: list(&record["references"])
-                    .iter()
-                    .find_map(|reference| HttpUrl::parse(reference["url"].as_str()?)),
-                ids,
-            });
+            set.records.push(Record::read(record)?);
         }
         Ok(set)
     }
@@ -497,24 +565,6 @@ impl AdvisorySet {
         known.any(|known| ids.iter().any(|id| known.contains(id.as_str())))
     }
 
-    fn issue(&self, index: usize, entry: &Affected, version: &Version) -> Issue {
-        let record = &self.records[index];
-        let severity = record.severity.as_ref().or(entry.severity.as_ref());
-        let fixed_in: BTreeSet<_> = entry.fixes(version).collect();
-        Issue {
-            rule: rule_of(&record.ids),
-            ids: record.ids.clone(),
-            title: record.title.clone(),
-            severity: severity.map_or(Severity::Unknown, |(severity, ..)| *severity),
-            severity_label: severity.map(|(_, label, _)| label.clone()),
-            severity_source: severity.map(|(.., source)| *source),
-            affected_range: Some(SafeText::new(&entry.range())),
-            fix: FixState::of(&fixed_in),
-            fixed_in,
-            reference: record.reference.clone(),
-        }
-    }
-
     fn judge(&self, name: &str, version: &Version) -> (State, Vec<Issue>, Vec<UnreadAdvisory>) {
         let known = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
         let applied: Vec<_> = known.iter().filter(|(_, e)| e.applies(version)).collect();
@@ -524,7 +574,7 @@ impl AdvisorySet {
             .filter_map(|group| {
                 let parts = group.into_iter().map(|place| {
                     let (index, entry) = applied[place];
-                    self.issue(*index, entry, version)
+                    self.records[*index].issue(Some(entry), Some(version))
                 });
                 Issue::joined(parts.collect())
             })

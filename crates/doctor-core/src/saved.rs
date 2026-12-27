@@ -408,6 +408,7 @@ pub(crate) fn evidence(
             data: Some(subject.snapshot.data()),
             inventory: Some(summary.clone()),
             lockfile_digest: None,
+            tool_run: None,
             scope_is_exact: true,
             titles_are_checked: true,
         },

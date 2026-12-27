@@ -10,6 +10,7 @@ use doctor_core::{
         Category, DependencyUse, Disposition, Finding, Origin, Revision, RevisionConfidence, RunId,
         Severity,
     },
+    osv_scanner::read_run_info,
     providers::PROVIDERS,
     release::SCOPE_UNKNOWN,
     schema::SCHEMA_VERSION,
@@ -45,7 +46,8 @@ const ONLY_SAVED: [&str; 5] = [
     "--max-age-hours",
 ];
 
-const STATED_OPTIONS: [&str; 11] = [
+const STATED_OPTIONS: [&str; 12] = [
+    "--run-info",
     "--data-info",
     "--category",
     "--scope",
@@ -225,21 +227,39 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         .find(|(name, _)| *name == wanted)
         .map(|(_, format)| *format)
         .ok_or_else(|| {
-            Failure::usage(
-                "--format must be one of: sarif, cyclonedx, bun-audit, yarn-audit, npm-audit"
-                    .into(),
-            )
+            let names: Vec<_> = ReportFormat::NAMES.iter().map(|(name, _)| *name).collect();
+            Failure::usage(format!("--format must be one of: {}", names.join(", ")))
         })?;
     let input = args
         .path("--input")?
         .ok_or_else(|| Failure::usage("--input is required".into()))?;
     let signed = read_statement(args, &STATED_OPTIONS)?;
+    let run_info = args
+        .path("--run-info")?
+        .map(|path| {
+            let limits = Limits {
+                max_bytes: 65536,
+                ..Limits::DEFAULT
+            };
+            let bytes = read_report(&path, &limits)?;
+            read_run_info(bytes.as_slice())
+        })
+        .transpose()
+        .map_err(|error| Failure::about("--run-info", error))?;
+    let (tool_version, tool_run) = match run_info {
+        Some(info) => (info.tool_version, Some(info.run)),
+        None => (None, None),
+    };
     let options = ImportOptions {
         category: args.choice::<Category>("--category", CATEGORIES)?,
         scope: args.text("--scope")?.map(str::to_string),
         revision: args.text("--revision")?.map(revision).transpose()?,
         ruleset: args.text("--ruleset")?.map(str::to_string),
-        producer_version: args.text("--tool-version")?.map(str::to_string),
+        producer_version: args
+            .text("--tool-version")?
+            .map(str::to_string)
+            .or(tool_version),
+        tool_run,
         observed_at: args.parsed("--observed-at", "a time such as 2026-01-02T03:04:05Z")?,
         skipped: args.parsed("--skipped", "a whole number")?,
         confirm_complete: args.has("--confirm-complete"),
@@ -350,6 +370,7 @@ fn summary(evidence: &Evidence, now: Timestamp) -> Value {
         "origin":run.origin,
         "inventory":run.inventory,
         "data":run.data,
+        "tool_run": run.tool_run,
         "data_freshness":run.data.as_ref().map(|d|d.freshness(now,run.observed_at,SignedDuration::from_hours(FRESH_HOURS))),
         "observed_at": run.observed_at,
         "imported_at": run.imported_at,

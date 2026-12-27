@@ -201,6 +201,10 @@ fn parse_component(item: &Value, relationships: &Relationships<'_>) -> Result<Co
         version,
         purl: purl.map(|purl| SafeText::new(purl.as_str())),
         relationship: relationships.of(reference),
+        ecosystem: None,
+        source: None,
+        source_host: None,
+        gap: None,
     })
 }
 
