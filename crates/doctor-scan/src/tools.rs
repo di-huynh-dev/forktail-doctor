@@ -127,7 +127,7 @@ impl Toolbox {
     }
 
     fn stop(&self, child: &mut Child) {
-        if self.is_embedded {
+        if self.is_embedded || cfg!(windows) {
             stop_tree(child.id());
         }
         let _ = child.kill();
