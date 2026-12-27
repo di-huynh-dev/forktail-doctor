@@ -35,7 +35,7 @@ forktail-doctor --help
 | Infrastructure | Yes, SARIF | No | No |
 | Containers | Yes, SARIF | No | No |
 
-The [scorecard](bench) measures how faithfully reports are read. Detection is listed there as not measured.
+The [scorecard](bench) measures separately how faithfully reports are read and how completely Yarn Classic lockfiles are listed. Independent detection is a preview: it is not measured, and Doctor makes no claim about its accuracy.
 
 ## Scanning a project
 
@@ -77,7 +77,11 @@ forktail-doctor web
 
 Open the private address printed in the terminal. Use **Projects** to switch repositories, **Overview** to see priorities, **Findings** to filter and inspect a report, **Coverage** to identify gaps and **History** to compare checks. Press Cmd+K or Ctrl+K to jump between views and projects. The dashboard loads saved results when you return to the tab. Refresh also reloads scope and policy data. Neither action runs a scan.
 
-**Projects** sorts the latest reported counts by severity and includes set-aside findings. No evidence is distinct from zero reported findings. **Fix Center** prioritizes open actions. Filter by reported or inferred version, review possible breaking changes, and group by the recorded parent package. A parent is an attribution, not a complete dependency path. Select a row to see the matching findings for that action. An upgrade suggestion is not proof that a fix works. History distinguishes absence in comparable reports from a verified fix.
+**Projects** sorts the latest reported counts by severity and includes set-aside findings. Each count names the tools, scopes and times it adds up, and the gaps that it says nothing about. No evidence is distinct from zero reported findings. **Fix Center** prioritizes open actions. Filter by reported or inferred version, review possible breaking changes, and group by the recorded parent package. A parent is an attribution, not a complete dependency path. Select a row to see the matching findings for that action. An upgrade suggestion is not proof that a fix works.
+
+**History** never calls an absent finding fixed. A finding is absent in a comparable report when a complete check of the same tool, scope and rules no longer lists it. After a failed or partial check, other rules, or advisory data that is older or unknown, it counts as absent but not comparable. The lists show the latest 300 reports. Older reports still count and still mark a returning finding as reopened.
+
+In JSON, `absent_in_comparable` holds the first number in `scan`, `digest` and the dashboard data. `resolved` holds the same value for older readers and is not a confirmed fix.
 
 Overview and Coverage show usable scopes against the declared total for each area. A missing scope stays visible even when another scope has a complete report. Report age and advisory data age are evaluated separately. Coverage shows the advisory source, revision, publication and acquisition times when available.
 

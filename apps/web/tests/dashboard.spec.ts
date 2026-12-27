@@ -15,6 +15,8 @@ test("the embedded dashboard navigates saved evidence without external requests"
     await page.goto(url.href);
     await expect(page.getByText("Open findings")).toBeVisible();
     await expect(page.getByText("1/2 usable")).toBeVisible();
+    await expect(page.getByText(/Counted from Example, web, /)).toBeVisible();
+    await expect(page.getByText(/Gaps: .*Source code \/ worker: Not scanned/)).toBeVisible();
     await page
       .getByRole("navigation")
       .getByRole("link", { name: /Fix Center/ })
@@ -46,10 +48,13 @@ test("the embedded dashboard navigates saved evidence without external requests"
     await drawer.getByRole("textbox").fill("history");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Check history")).toBeVisible();
+    await expect(page.getByText("0 absent in a comparable report").first()).toBeVisible();
+    await expect(page.getByText(/resolved/i)).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("link", { name: "Projects" }).click();
     await page.getByLabel("Reported severity").selectOption("missing");
     await expect(page.getByText("1 of 2")).toBeVisible();
+    await expect(page.getByText(/Gaps: .*Dependencies \/ worker: Not scanned/)).toBeVisible();
     await page.getByRole("link", { name: /worker/ }).click();
     await expect(page.getByText("0/1 usable")).toBeVisible();
     await expect(page.getByText("No evidence")).toBeVisible();

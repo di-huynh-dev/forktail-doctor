@@ -1,7 +1,16 @@
 import { httpClient } from "@doctor/api-client";
-import type { CoverageRow, FindingRow, Step } from "@doctor/types";
+import type { Changes, CoverageRow, FindingRow, Step } from "@doctor/types";
 import { expect, it } from "vitest";
-import { actionKey, belongsToStep, coverageLabel, gap, link, severityOrder } from "./model";
+import {
+  actionKey,
+  basis,
+  belongsToStep,
+  changeText,
+  coverageLabel,
+  gap,
+  link,
+  severityOrder,
+} from "./model";
 
 it("distinguishes advisory age from report age and scope exclusions", () => {
   const stale = { state: "incomplete", data_freshness: "stale", is_old: false } as CoverageRow;
@@ -66,4 +75,42 @@ it("ranks reported severity before volume and keeps missing evidence distinct", 
   const critical = { ...zero, critical: 1 };
   const high = { ...zero, high: 50 };
   expect([null, zero, high, critical].sort(severityOrder)).toEqual([critical, high, zero, null]);
+});
+it("names the reports behind a count and every area without a usable check", () => {
+  const row = (values: Partial<CoverageRow>) =>
+    ({ state: "checked", scope: "web", tool: null, at: null, is_old: false, ...values }) as CoverageRow;
+  const at = "2026-01-02T00:00:00Z";
+  const coverage = [
+    row({ category: "dependencies", tool: "npm audit", at }),
+    row({ category: "dependencies", scope: "worker", state: "not_scanned" }),
+    row({ category: "secrets", tool: "Gitleaks", at, is_old: true }),
+    row({ category: "container", state: "not_scanned", scope: null }),
+    row({ category: "infrastructure", state: "excluded", scope_state: "excluded" }),
+    row({ category: "source_security", tool: "Semgrep", at, state: "failed" }),
+  ];
+  const found = basis(coverage);
+  expect(found.reports.map((r) => [r.tool, r.scope])).toEqual([
+    ["npm audit", "web"],
+    ["Gitleaks", "web"],
+  ]);
+  expect(found.gaps).toEqual([
+    "Dependencies / worker: Not scanned",
+    "Secrets / web: Report expired",
+    "Containers: Not scanned",
+    "Source code / web: Failed",
+  ]);
+  expect(basis([])).toEqual({ reports: [], gaps: [] });
+});
+it("never describes an absent finding as fixed or resolved", () => {
+  const changes: Changes = {
+    new: 1,
+    reopened: 0,
+    still_reported: 2,
+    absent_in_comparable: 3,
+    resolved: 3,
+    no_longer_reported: 4,
+  };
+  expect(changeText(changes)).toBe(
+    "1 new · 0 reopened · 2 still reported · 3 absent in a comparable report · 4 absent, not comparable",
+  );
 });

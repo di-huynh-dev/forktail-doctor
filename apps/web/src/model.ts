@@ -1,4 +1,13 @@
-import type { Category, Counts, CoverageRow, FindingRow, Severity, Step } from "@doctor/types";
+import type {
+  Category,
+  Changes,
+  CountedReport,
+  Counts,
+  CoverageRow,
+  FindingRow,
+  Severity,
+  Step,
+} from "@doctor/types";
 export const levels: Severity[] = ["critical", "high", "medium", "low", "info", "unknown"];
 export const categories: Record<Category, string> = {
   dependencies: "Dependencies",
@@ -43,6 +52,33 @@ export function gap(row: CoverageRow) {
     (row.is_old || ["not_scanned", "failed", "incomplete", "unconfirmed"].includes(row.state))
   );
 }
+export function basis(coverage: CoverageRow[]) {
+  const reports: CountedReport[] = [];
+  const gaps: string[] = [];
+  for (const row of coverage) {
+    if (row.tool && row.at && !["failed", "not_scanned"].includes(row.state))
+      reports.push({ tool: row.tool, scope: row.scope ?? "", at: row.at });
+    if (gap(row))
+      gaps.push(
+        `${categories[row.category]}${row.scope ? ` / ${row.scope}` : ""}: ${coverageLabel(row)}`,
+      );
+  }
+  return { reports, gaps };
+}
+export const reportText = (report: CountedReport) =>
+  [report.tool, report.scope, time(report.at)].filter(Boolean).join(", ");
+export function shorten(values: string[], limit = 3) {
+  const rest = values.length - limit;
+  return values.slice(0, limit).join(" · ") + (rest > 0 ? ` · and ${rest} more` : "");
+}
+export const changeText = (changes: Changes) =>
+  [
+    `${changes.new} new`,
+    `${changes.reopened} reopened`,
+    `${changes.still_reported} still reported`,
+    `${changes.absent_in_comparable} absent in a comparable report`,
+    `${changes.no_longer_reported} absent, not comparable`,
+  ].join(" · ");
 export function stepTitle(step: Step) {
   const subject = [step.subject, step.installed].filter(Boolean).join(" ");
   if (step.kind === "update_package") {

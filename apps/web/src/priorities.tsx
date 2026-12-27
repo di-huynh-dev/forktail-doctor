@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useState } from "react";
+import { Basis } from "./basis";
 import {
   actionKey,
   actionLink,
@@ -81,6 +82,7 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
                 <small>
                   {time(p.checked_at)} · {p.id}
                 </small>
+                <Basis coverage={p.coverage} />
               </div>
             </a>
             <div className="flex flex-wrap items-center gap-2">
@@ -99,6 +101,7 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
                   ) : null,
                 )
               )}
+              {!!p.set_aside && <Badge>{p.set_aside} set aside</Badge>}
             </div>
             <a className="action" href={link("fixes", p.id)}>
               Fix Center <ArrowRight />
@@ -107,8 +110,8 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
         ))}
         {!rows.length && <p className="empty">No matching projects.</p>}
         <footer>
-          Latest reports include set-aside findings. Select a severity to inspect the results. Check
-          coverage before relying on a zero count.
+          Counts add up the latest report of each tool and scope, including set-aside findings. The same
+          issue reported by two tools counts twice. A zero says nothing about the listed gaps.
         </footer>
       </Panel>
     </div>

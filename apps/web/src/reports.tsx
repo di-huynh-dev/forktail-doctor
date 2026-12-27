@@ -12,15 +12,19 @@ import {
   Server,
 } from "lucide-react";
 import { useState } from "react";
+import { Basis } from "./basis";
 import {
   actionKey,
   actionLink,
   categories,
+  changeText,
   coverageLabel,
   gap,
   label,
   levels,
   link,
+  reportText,
+  shorten,
   stepNotes,
   stepTitle,
   time,
@@ -93,6 +97,7 @@ function Distribution({ report }: Props) {
       </div>
       <footer>
         {report.set_aside} set aside · {report.findings.length} findings in latest reports
+        <Basis coverage={report.coverage} />
       </footer>
     </Panel>
   );
@@ -405,8 +410,11 @@ export function History({ report }: Props) {
       )}
       <Panel title="Check history">
         <p className="info">
-          Counts include set-aside findings. Changes compare reports from the same tool and scope.
-          {report.history_is_shortened && " Showing the latest 300 runs."}
+          Counts add up the latest report of each tool and scope at that time, including set-aside
+          findings. Changes compare reports from the same tool and scope. An absent finding is not a
+          confirmed fix.
+          {report.history_is_shortened &&
+            " Showing the latest 300 runs. Older reports still count and still mark a finding as reopened."}
         </p>
         {!events.length && <p className="empty">No saved checks yet.</p>}
         {events.map((e) => (
@@ -418,6 +426,7 @@ export function History({ report }: Props) {
               {!!e.gaps && <Badge tone="medium">{e.gaps} gaps</Badge>}
             </div>
             <small>{[e.revision?.slice(0, 8), ...e.tools].filter(Boolean).join(" · ")}</small>
+            <small>Counted from {shorten(e.counted.map(reportText))}</small>
             <div className="flex flex-wrap gap-2 mt-2">
               {levels
                 .filter((l) => e.reported[l])
@@ -427,16 +436,7 @@ export function History({ report }: Props) {
                   </Badge>
                 ))}
             </div>
-            <p>
-              {e.changes
-                ? Object.entries(e.changes)
-                    .map(
-                      ([k, n]) =>
-                        `${n} ${k === "resolved" ? "absent in comparable reports" : k.replaceAll("_", " ")}`,
-                    )
-                    .join(" · ")
-                : "No comparable earlier report"}
-            </p>
+            <p>{e.changes ? changeText(e.changes) : "No comparable earlier report"}</p>
           </article>
         ))}
       </Panel>
