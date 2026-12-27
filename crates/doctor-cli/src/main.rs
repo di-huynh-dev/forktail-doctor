@@ -51,6 +51,9 @@ unless you allow it with scan --online or monitor add-advisories.
 Reports
   inventory  --lockfile yarn.lock [--manifest package.json] [--scope NAME] [--format text|json|html]
              Lists local dependencies. Save --format html output as an offline dashboard
+  assess     --lockfile yarn.lock --advisories FILE [--manifest package.json] [--format text|json]
+             Preview. Compares Yarn Classic packages with a local file of OSV records.
+             Nothing is stored or sent. Exits with 3 for an affected package and 4 for a gap
   import     --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit --input FILE [--scope NAME]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
@@ -153,6 +156,18 @@ const COMMANDS: &[Entry] = &[
             "--lockfile",
             "--manifest",
             "--scope",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "assess",
+        run: evidence::assess,
+        options: &[
+            "--project",
+            "--lockfile",
+            "--manifest",
+            "--advisories",
             "--format",
         ],
         switches: &[],

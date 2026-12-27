@@ -137,10 +137,10 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 24,
-      "numerator": 22,
+      "denominator": 23,
+      "numerator": 23,
       "state": "measured",
-      "value": 0.9166666666666666
+      "value": 1.0
     },
     "infrastructure": {
       "denominator": 0,

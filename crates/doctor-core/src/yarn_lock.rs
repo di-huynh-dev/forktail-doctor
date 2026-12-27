@@ -134,7 +134,7 @@ impl YarnLock {
                 };
                 let name = entry.name();
                 let version = Version::parse(&package.version).ok().map(|v| v.to_string());
-                let unsupported = entry.is_special() || name.is_none() || version.is_none();
+                let unsupported = entry.has_other_source() || name.is_none() || version.is_none();
                 InventoryItem {
                     name,
                     version,
@@ -201,9 +201,15 @@ impl YarnLock {
 
 impl Entry {
     fn name(&self) -> Option<String> {
-        let (first, _) = split_pattern(self.patterns.first()?)?;
-        let is_same = |pattern: &String| split_pattern(pattern).is_some_and(|(n, _)| n == first);
+        let (first, _) = real_pattern(self.patterns.first()?)?;
+        let is_same = |pattern: &String| real_pattern(pattern).is_some_and(|(n, _)| n == first);
         (is_package_name(first) && self.patterns.iter().all(is_same)).then(|| first.to_owned())
+    }
+
+    fn has_other_source(&self) -> bool {
+        let is_other = |(_, range): (&str, &str)| range.contains([':', '/']);
+        let mut patterns = self.patterns.iter();
+        patterns.any(|pattern| real_pattern(pattern).is_none_or(is_other))
     }
 
     fn is_special(&self) -> bool {
@@ -289,6 +295,14 @@ pub(crate) fn is_package_name(name: &str) -> bool {
 pub(crate) fn split_pattern(pattern: &str) -> Option<(&str, &str)> {
     let at = pattern.get(1..)?.find('@')? + 1;
     Some((&pattern[..at], &pattern[at + 1..]))
+}
+
+fn real_pattern(pattern: &str) -> Option<(&str, &str)> {
+    let (name, range) = split_pattern(pattern)?;
+    Some(match range.strip_prefix("npm:") {
+        Some(target) => split_pattern(target).unwrap_or((target, "")),
+        None => (name, range),
+    })
 }
 
 fn names_of(pattern: &str) -> Vec<&str> {

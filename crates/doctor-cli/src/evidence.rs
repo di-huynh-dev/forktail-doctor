@@ -1,6 +1,7 @@
 use std::{collections::HashSet, fmt::Write, path::Path};
 
 use doctor_core::{
+    detect::{AdvisorySet, Detection, State},
     evidence::{Counts, Evidence, Warning},
     impact,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
@@ -137,6 +138,68 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
         );
     }
     Ok(Outcome::text(text))
+}
+
+pub fn assess(args: &Args) -> Result<Outcome, Failure> {
+    let as_json = wants_json(args, "--format")?;
+    let missing = |name: &str| Failure::usage(format!("{name} is required"));
+    let lock = read_lockfile(args)?.ok_or_else(|| missing("--lockfile"))?;
+    let path = args
+        .path("--advisories")?
+        .ok_or_else(|| missing("--advisories"))?;
+    let advisories = read_report(&path, &Limits::DEFAULT)
+        .and_then(|bytes| AdvisorySet::parse(&bytes, &Limits::DEFAULT))
+        .map_err(|error| Failure::about("--advisories", error))?;
+    let found = advisories.assess(lock.inventory());
+    let code = match (found.affected > 0, found.has_gap()) {
+        (true, _) => 3,
+        (false, true) => 4,
+        (false, false) => 0,
+    };
+    let mut outcome = if as_json {
+        Outcome::json(&json!({
+            "schema_version": SCHEMA_VERSION,
+            "maturity": "preview",
+            "is_complete": !found.has_gap(),
+            "detection": found,
+        }))?
+    } else {
+        Outcome::text(describe_detection(&found))
+    };
+    outcome.code = code;
+    Ok(outcome)
+}
+
+fn describe_detection(found: &Detection) -> String {
+    let mut text = format!(
+        "Preview: Yarn Classic packages compared with {} local advisories\n{} packages: {} affected, {} not affected, {} unresolved\n",
+        found.advisories, found.components, found.affected, found.not_affected, found.unresolved
+    );
+    if found.components == 0 {
+        text.push_str("The lockfile lists no packages, so nothing was compared\n");
+    }
+    if found.missing_edges {
+        text.push_str("Some dependencies lack exact lockfile entries. Check that the manifest and lockfile belong together\n");
+    }
+    if found.workspace {
+        text.push_str("Workspace membership is unknown. Packages of other workspaces may be missing from this result\n");
+    }
+    for row in found.rows.iter().filter(|r| r.state != State::NotAffected) {
+        let _ = writeln!(
+            text,
+            "  {}  {} {}  {}",
+            label(&row.state),
+            row.name.as_deref().unwrap_or("unknown"),
+            row.version.as_deref().unwrap_or("unknown"),
+            label(&row.dependency_use)
+        );
+        for issue in &row.issues {
+            let ids: Vec<_> = issue.iter().map(String::as_str).collect();
+            let _ = writeln!(text, "      {}", ids.join(", "));
+        }
+    }
+    text.push_str("The result covers only the advisories in this file. It does not show that a package is safe\n");
+    text
 }
 
 pub fn import(args: &Args) -> Result<Outcome, Failure> {

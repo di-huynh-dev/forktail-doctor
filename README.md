@@ -189,6 +189,24 @@ during import. Signed statements cannot be supplemented with these options.
   Inventory counts never replace the declared scope counts or establish that
   every component was checked.
 
+## Offline dependency assessment (preview)
+
+`assess` compares the packages of a Yarn Classic lockfile with advisories in a local file. It needs no audit report, stores nothing and sends nothing.
+
+```sh
+forktail-doctor assess --lockfile yarn.lock --advisories advisories.json --format json
+```
+
+The file is a JSON array of [OSV](https://ossf.github.io/osv-schema/) records that you provide. Doctor does not include or download advisories for this command. Every package gets one state:
+
+| State | Meaning |
+|---|---|
+| `affected` | The installed version is inside a listed range. Advisories that share an ID or alias are one issue |
+| `not_affected` | No advisory in the file covers this version |
+| `unresolved` | The package comes from Git, a URL or a folder, its version cannot be read, or an advisory for it has no readable range |
+
+The exit code is 3 when a package is affected, 4 when something is unresolved or missing, and 0 otherwise. A 0 covers only the advisories in the file. Workspaces always leave a gap, because the lockfile does not say which packages belong to which workspace. The result does not reach the gate or the dashboard yet.
+
 ## Supported reports
 
 | `--format` | Input | Notes |

@@ -7,6 +7,7 @@ mod bun_audit;
 pub mod context;
 mod cyclonedx;
 pub mod data_info;
+pub mod detect;
 pub mod error;
 pub mod evidence;
 pub mod identity;

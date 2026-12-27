@@ -26,7 +26,7 @@ cargo test -p doctor-cli --test scorecard
 
 The test fails when the result differs from `scorecard.json`. After a change you intended, write the new one with `WRITE_SCORECARD=1` and review the difference.
 
-`inventory/manifest.json` labels seven Yarn Classic lockfiles: direct and transitive packages, a package shared by runtime and development, scopes and an alias, optional packages, a missing entry, another source and a damaged file. Doctor does not resolve the real name of an alias yet, so that package counts as misread.
+`inventory/manifest.json` labels seven Yarn Classic lockfiles: direct and transitive packages, a package shared by runtime and development, scopes and an alias, optional packages, a missing entry, another source and a damaged file. A package installed under an alias is listed under its real name.
 
 `inventory/yarn.lock` describes one scope with three components.
 The rows in `contract.json` give the expected name, installed version, usage and relationship.
