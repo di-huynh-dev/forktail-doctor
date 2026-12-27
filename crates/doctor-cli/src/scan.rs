@@ -35,6 +35,7 @@ const LIMITS_NOTE: &str = "This does not show that the project is free of proble
 struct Changes {
     new: usize,
     still_reported: usize,
+    absent_in_comparable: usize,
     resolved: usize,
     no_longer_reported: usize,
 }
@@ -89,7 +90,10 @@ fn compare(
             match changed.change {
                 Change::New | Change::Reopened => changes.new += 1,
                 Change::Worsened | Change::Persistent => changes.still_reported += 1,
-                Change::AbsentFromComparable => changes.resolved += 1,
+                Change::AbsentFromComparable => {
+                    changes.absent_in_comparable += 1;
+                    changes.resolved += 1;
+                }
                 _ => changes.no_longer_reported += 1,
             }
         }
@@ -208,10 +212,10 @@ impl Report {
             let line = match changes {
                 None => "nothing to compare with".into(),
                 Some(changes) => format!(
-                    "new {}, still reported {}, resolved {}, no longer reported but not confirmed {}",
+                    "new {}, still reported {}, absent in a comparable report {}, absent but not comparable {}",
                     changes.new,
                     changes.still_reported,
-                    changes.resolved,
+                    changes.absent_in_comparable,
                     changes.no_longer_reported
                 ),
             };

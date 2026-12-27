@@ -123,7 +123,7 @@ pub struct ProjectStatus {
 pub struct Digest {
     pub new: Vec<Finding>,
     pub reopened: Vec<Finding>,
-    pub resolved: Vec<Finding>,
+    pub absent_in_comparable: Vec<Finding>,
     pub overdue: Vec<Finding>,
     pub unverified: Vec<Finding>,
 }
@@ -1016,7 +1016,9 @@ impl Store {
                 match changed.change {
                     Change::New | Change::Worsened => digest.new.push(changed.finding),
                     Change::Reopened => digest.reopened.push(changed.finding),
-                    Change::AbsentFromComparable => digest.resolved.push(changed.finding),
+                    Change::AbsentFromComparable => {
+                        digest.absent_in_comparable.push(changed.finding)
+                    }
                     Change::Unverified => digest.unverified.push(changed.finding),
                     Change::Persistent => {}
                 }
@@ -1224,7 +1226,7 @@ mod tests {
             (
                 digest.reopened.len(),
                 digest.new.len(),
-                digest.resolved.len()
+                digest.absent_in_comparable.len()
             ),
             (1, 0, 0)
         );

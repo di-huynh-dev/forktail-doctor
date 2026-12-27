@@ -244,8 +244,10 @@ fn the_page_shows_the_latest_results_with_their_history() {
     assert_eq!(history[0]["at"], "2026-01-03T00:00:00Z");
     assert_eq!(
         history[0]["changes"],
-        json!({"new": 1, "reopened": 1, "still_reported": 1, "resolved": 0, "no_longer_reported": 0})
+        json!({"new": 1, "reopened": 1, "still_reported": 1, "absent_in_comparable": 0,
+            "resolved": 0, "no_longer_reported": 0})
     );
+    assert_eq!(history[1]["changes"]["absent_in_comparable"], 1);
     assert_eq!(history[1]["changes"]["resolved"], 1);
     assert_eq!(history[1]["reported"]["critical"], 0);
     assert_eq!(history[2]["changes"], Value::Null);
@@ -276,6 +278,22 @@ fn the_page_shows_the_latest_results_with_their_history() {
     let found = report["findings"].as_array().unwrap();
     let found = found.iter().find(|finding| finding["id"] == id).unwrap();
     assert_eq!(found["status"], "false_positive");
+}
+
+#[test]
+fn a_digest_calls_a_missing_finding_absent_and_keeps_the_old_field() {
+    let desk = Desk::new();
+    let at = |hours| (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(hours)).to_string();
+    desk.import(&[("one", "error")], &at(48));
+    desk.import(&[], &at(1));
+    let found = desk.run(&["digest", "--days", "1", "--format", "json"]);
+    let digest = &found["digest"];
+    assert_eq!(digest["absent_in_comparable"].as_array().unwrap().len(), 1);
+    assert_eq!(digest["resolved"], digest["absent_in_comparable"]);
+    let output = desk.command(&["digest", "--days", "1"]).output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Absent in a comparable report: 1"), "{text}");
+    assert!(!text.to_lowercase().contains("resolved"), "{text}");
 }
 
 #[test]

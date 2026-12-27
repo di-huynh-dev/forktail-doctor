@@ -40,16 +40,6 @@ pub struct Counts {
     pub unknown: u64,
 }
 
-impl std::iter::Sum for Counts {
-    fn sum<I: Iterator<Item = Self>>(values: I) -> Self {
-        let mut total = Self::default();
-        for value in values {
-            total.add(value);
-        }
-        total
-    }
-}
-
 impl Counts {
     pub fn from_findings<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
         let mut counts = Counts::default();

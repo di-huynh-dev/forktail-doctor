@@ -19,6 +19,8 @@ pub struct ProjectList {
 pub struct ProjectSummary {
     // Latest report per producer and scope, including set-aside items.
     pub reported: Option<Counts>,
+    pub set_aside: Option<usize>,
+    pub coverage: Vec<CoverageRow>,
     pub id: String,
     pub name: String,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
@@ -69,8 +71,18 @@ pub struct Changes {
     pub new: usize,
     pub reopened: usize,
     pub still_reported: usize,
+    pub absent_in_comparable: usize,
     pub resolved: usize,
     pub no_longer_reported: usize,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct CountedReport {
+    pub tool: String,
+    pub scope: String,
+    #[cfg_attr(feature = "bindings", ts(type = "string"))]
+    pub at: Timestamp,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -84,6 +96,7 @@ pub struct Event {
     pub gaps: Option<usize>,
     pub changes: Option<Changes>,
     pub reported: Counts,
+    pub counted: Vec<CountedReport>,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]

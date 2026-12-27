@@ -422,11 +422,13 @@ pub fn digest(args: &Args) -> Result<Outcome, Failure> {
     let since = desk.now - SignedDuration::from_hours(24 * i64::from(days));
     let digest = desk.store.digest(&desk.project.id, since, desk.now)?;
     if as_json {
-        return Outcome::json(&json!({
+        let mut shown = json!({
             "schema_version": SCHEMA_VERSION,
             "since": since,
             "digest": digest,
-        }));
+        });
+        shown["digest"]["resolved"] = shown["digest"]["absent_in_comparable"].clone();
+        return Outcome::json(&shown);
     }
     let mut text = format!("{} since {since}\n", desk.project.name);
     let mut group = |title: &str, findings: &[Finding]| {
@@ -443,7 +445,10 @@ pub fn digest(args: &Args) -> Result<Outcome, Failure> {
     };
     group("New", &digest.new);
     group("Reopened", &digest.reopened);
-    group("Resolved in a comparable report", &digest.resolved);
+    group(
+        "Absent in a comparable report",
+        &digest.absent_in_comparable,
+    );
     group("Accepted until a date that has passed", &digest.overdue);
     group("Cannot be confirmed", &digest.unverified);
     Ok(Outcome::text(text))

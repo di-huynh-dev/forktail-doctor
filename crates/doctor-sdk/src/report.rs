@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::live::Live;
 use crate::{
-    Changes, CoverageRow, CoverageState, Event, FindingRow, FindingStatus, Project, ProjectList,
-    ProjectSummary, Report,
+    Changes, CountedReport, CoverageRow, CoverageState, Event, FindingRow, FindingStatus, Project,
+    ProjectList, ProjectSummary, Report,
 };
 use doctor_core::{
     Error, Result,
     context::ProjectContext,
     evidence::{Counts, Evidence},
-    model::{Category, Decision, Disposition, Finding, FindingId, Origin, RunId},
+    model::{Category, Decision, Disposition, Finding, FindingId, Origin, ProjectId, RunId},
     plan::plan,
     policy::SECURITY_CATEGORIES,
     review::{Change, diff, open_findings},
@@ -34,25 +34,37 @@ struct Past {
     first_reported: HashMap<String, Timestamp>,
 }
 
-pub fn projects(store: &Store) -> Result<ProjectList> {
+#[derive(Default)]
+struct Earlier {
+    runs: Vec<Evidence>,
+    first_reported: HashMap<String, Timestamp>,
+}
+
+fn load_latest(store: &Store, project: &ProjectId) -> Result<Vec<Evidence>> {
+    let ids = store.latest_runs(project)?;
+    ids.iter().map(|id| store.load_run(project, id)).collect()
+}
+
+pub fn projects(store: &Store, now: Timestamp) -> Result<ProjectList> {
     let mut projects = Vec::new();
     for project in store.projects()? {
-        let runs = store.history(&project.id)?;
-        let run = runs.first().map(|summary| summary.run.ordered_at());
-        let scan = store
-            .scans(&project.id)?
-            .first()
-            .map(|scan| scan.scanned_at);
-        let latest: HashSet<_> = store.latest_runs(&project.id)?.into_iter().collect();
-        let reported = (!latest.is_empty()).then(|| {
-            runs.iter()
-                .filter(|r| latest.contains(&r.run.id))
-                .map(|r| r.counts)
-                .sum()
-        });
+        let latest = load_latest(store, &project.id)?;
+        let scans = store.scans(&project.id)?;
+        let scan = scans.first();
+        let live = Live::load(store, &project.id, &latest, scan, now)?;
+        let decisions = store.current_decisions(&project.id)?;
+        let is_known = !latest.is_empty();
+        let findings = || latest.iter().flat_map(Evidence::findings);
+        let set_aside = || {
+            let open = latest.iter().map(|run| open_findings(run, &decisions, now));
+            findings().count() - open.map(|open| open.len()).sum::<usize>()
+        };
+        let run = latest.iter().map(|run| run.run().ordered_at()).max();
         projects.push(ProjectSummary {
-            checked_at: run.max(scan),
-            reported,
+            checked_at: run.max(scan.map(|scan| scan.scanned_at)),
+            reported: is_known.then(|| Counts::from_findings(findings())),
+            set_aside: is_known.then(set_aside),
+            coverage: coverage(&latest, scan, now, &live),
             id: project.id.as_str().into(),
             name: project.name.to_string(),
         });
@@ -69,7 +81,7 @@ fn slot(evidence: &Evidence) -> (&str, &str) {
     (run.producer.name.as_str(), run.scope.as_str())
 }
 
-fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
+fn look_back(runs: &[Evidence], scans: &[ScanRecord], earlier: &Earlier) -> Past {
     let mut moments: BTreeMap<Timestamp, Moment<'_>> = BTreeMap::new();
     for run in runs {
         moments
@@ -81,9 +93,13 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
     for scan in scans {
         moments.entry(scan.scanned_at).or_default().scan = Some(scan);
     }
-    let mut past = Past::default();
-    let mut latest: BTreeMap<(&str, &str), &Evidence> = BTreeMap::new();
-    let mut seen = HashSet::new();
+    let mut past = Past {
+        first_reported: earlier.first_reported.clone(),
+        ..Past::default()
+    };
+    let mut latest: BTreeMap<(&str, &str), &Evidence> =
+        earlier.runs.iter().map(|run| (slot(run), run)).collect();
+    let mut seen: HashSet<_> = earlier.first_reported.keys().cloned().collect();
     for (at, moment) in moments {
         let mut changes: Option<Changes> = None;
         for run in &moment.runs {
@@ -99,7 +115,10 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
                         Change::New => changes.new += 1,
                         Change::Reopened => changes.reopened += 1,
                         Change::Worsened | Change::Persistent => changes.still_reported += 1,
-                        Change::AbsentFromComparable => changes.resolved += 1,
+                        Change::AbsentFromComparable => {
+                            changes.absent_in_comparable += 1;
+                            changes.resolved += 1;
+                        }
                         _ => changes.no_longer_reported += 1,
                     }
                     if changed.run_id == run.run().id {
@@ -150,6 +169,14 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord]) -> Past {
             gaps,
             changes,
             reported: Counts::from_findings(latest.values().flat_map(|run| run.findings())),
+            counted: latest
+                .iter()
+                .map(|((tool, scope), run)| CountedReport {
+                    tool: (*tool).into(),
+                    scope: (*scope).into(),
+                    at: run.run().ordered_at(),
+                })
+                .collect(),
         });
     }
     past.events.reverse();
@@ -403,17 +430,13 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         .find(|project| project.id.as_str() == id)
         .ok_or(Error::NotFound("There are no results for this project yet"))?;
     let scans = store.scans(&project.id)?;
-    let latest_ids = store.latest_runs(&project.id)?;
+    let latest = load_latest(store, &project.id)?;
     let history = store.history(&project.id)?;
     let mut runs = Vec::new();
     for summary in history.iter().take(MAX_RUNS) {
         runs.push(store.load_run(&project.id, &summary.run.id)?);
     }
     runs.reverse();
-    let mut latest = Vec::new();
-    for id in &latest_ids {
-        latest.push(store.load_run(&project.id, id)?);
-    }
     let oldest = runs.first().map(|run| run.run().ordered_at());
     let is_shortened = history.len() > MAX_RUNS;
     let shown: Vec<_> = scans
@@ -421,7 +444,23 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         .filter(|scan| !is_shortened || Some(scan.scanned_at) >= oldest)
         .cloned()
         .collect();
-    let past = look_back(&runs, &shown);
+    let mut earlier = Earlier::default();
+    if is_shortened {
+        let mut slots = HashSet::new();
+        for summary in &history[MAX_RUNS..] {
+            if slots.insert((
+                summary.run.producer.name.as_str(),
+                summary.run.scope.as_str(),
+            )) {
+                let run = store.load_run(&project.id, &summary.run.id)?;
+                earlier.runs.push(run);
+            }
+        }
+        if let Some(oldest) = oldest {
+            earlier.first_reported = store.first_reported_before(&project.id, oldest)?;
+        }
+    }
+    let past = look_back(&runs, &shown, &earlier);
     let decisions = store.current_decisions(&project.id)?;
     let mut open = Vec::new();
     let mut findings = Vec::new();

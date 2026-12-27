@@ -8,7 +8,7 @@ mod scope;
 mod trust;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     env, fs, io,
     path::{Path, PathBuf},
     time::Duration,
@@ -372,6 +372,32 @@ impl Store {
             .map_err(storage_error)?;
         rows.map(|row| RunId::parse(&row.map_err(storage_error)?).map_err(damaged_record))
             .collect()
+    }
+
+    pub fn first_reported_before(
+        &self,
+        project: &ProjectId,
+        limit: Timestamp,
+    ) -> Result<HashMap<String, Timestamp>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT f.key, MIN(r.order_ms) FROM runs r JOIN findings f ON f.run_id = r.id
+                 WHERE r.project_id = ?1 AND r.order_ms < ?2 GROUP BY f.key",
+            )
+            .map_err(storage_error)?;
+        let rows = statement
+            .query_map(params![project.as_str(), limit.as_millisecond()], |row| {
+                Ok((row.get(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(storage_error)?;
+        rows.map(|row| {
+            let (key, at) = row.map_err(storage_error)?;
+            let at = Timestamp::from_millisecond(at)
+                .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+            Ok((key, at))
+        })
+        .collect()
     }
 
     pub fn history(&self, project: &ProjectId) -> Result<Vec<RunSummary>> {

@@ -643,8 +643,9 @@ fn a_second_scan_shows_what_changed_and_respects_decisions() {
     let changes = &report["changes"];
     assert_eq!(
         changes["dependencies"],
-        json!({"new": 1, "still_reported": 1, "resolved": 0, "no_longer_reported": 1})
+        json!({"new": 1, "still_reported": 1, "absent_in_comparable": 0, "resolved": 0, "no_longer_reported": 1})
     );
+    assert_eq!(changes["secrets"]["absent_in_comparable"], 1);
     assert_eq!(changes["secrets"]["resolved"], 1);
 
     let finding = report["steps"][0]["findings"][0].as_str().unwrap();

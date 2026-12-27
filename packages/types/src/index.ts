@@ -1,4 +1,6 @@
 export type { Category } from "./generated/Category";
+export type { Changes } from "./generated/Changes";
+export type { CountedReport } from "./generated/CountedReport";
 export type { Counts } from "./generated/Counts";
 export type { CoverageRow } from "./generated/CoverageRow";
 export type { Event as CheckEvent } from "./generated/Event";

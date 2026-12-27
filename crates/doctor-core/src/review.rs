@@ -276,7 +276,7 @@ fn why_incomparable(base: &Evidence, head: Option<&Evidence>) -> Option<Reason> 
     match head.run().status {
         RunStatus::Failed => Some(Reason::RunFailed),
         RunStatus::Partial => Some(Reason::CoverageIncomplete),
-        RunStatus::Complete => ruleset_change(base, head),
+        RunStatus::Complete => ruleset_change(base, head).or_else(|| data_loss(base, head)),
     }
 }
 
@@ -792,6 +792,19 @@ fn ruleset_change(before: &Evidence, after: &Evidence) -> Option<Reason> {
     }
 }
 
+fn data_loss(before: &Evidence, after: &Evidence) -> Option<Reason> {
+    let before = before.run().data.as_ref()?;
+    let after = after.run().data.as_ref();
+    let Some(after) = after.filter(|after| after.source == before.source) else {
+        return Some(Reason::AdvisoryDataUnknown);
+    };
+    match (before.published_at, after.published_at) {
+        (Some(before), Some(after)) if after < before => Some(Reason::AdvisoryDataStale),
+        (Some(_), None) => Some(Reason::AdvisoryDataUnknown),
+        _ => None,
+    }
+}
+
 fn is_settled(key: &str, group: &[&Finding], input: &GateInput<'_>) -> bool {
     input.decisions.get(key).is_some_and(|decision| {
         decision.disposition != Disposition::Open
@@ -1198,6 +1211,47 @@ mod tests {
             let case = Case::new(base(), head);
             assert_eq!(case.changes(), [(Change::Unverified, Some(reason))]);
             assert_eq!(case.gate().0, Verdict::Inconclusive);
+        }
+    }
+
+    #[test]
+    fn older_advisory_data_cannot_close_a_finding() {
+        let audit = |report: Value, published: Option<&str>| {
+            let options = ImportOptions {
+                revision: Some(
+                    Revision::new(&revision("a"), RevisionConfidence::UserStated).unwrap(),
+                ),
+                ruleset: Some("r1".into()),
+                confirm_complete: true,
+                observed_at: Some("2026-06-01T10:00:00Z".parse().unwrap()),
+                data: published.map(|published| crate::model::AdvisoryData {
+                    source: SafeText::new("synthetic"),
+                    revision: Some(SafeText::new(published)),
+                    published_at: Some(published.parse().unwrap()),
+                    acquired_at: Some("2026-06-01T10:00:00Z".parse().unwrap()),
+                }),
+                ..Default::default()
+            };
+            import_text(&report.to_string(), ReportFormat::BunAudit, options).unwrap()
+        };
+        let found = json!({"left": [{"id": 1, "title": "Synthetic", "severity": "high",
+            "url": "https://github.com/advisories/GHSA-aaaa-bbbb-0001", "vulnerable_versions": "<2.0.0"}]});
+        let (old, new) = ("2026-06-01T07:00:00Z", "2026-06-01T08:00:00Z");
+        for (before, after, reason) in [
+            (Some(new), Some(new), None),
+            (Some(old), Some(new), None),
+            (None, Some(new), None),
+            (Some(new), Some(old), Some(Reason::AdvisoryDataStale)),
+            (Some(new), None, Some(Reason::AdvisoryDataUnknown)),
+        ] {
+            let mut case = Case::new(audit(found.clone(), before), audit(json!({}), after));
+            case.policy = Policy::named("dependencies").unwrap();
+            let change = match reason {
+                Some(_) => Change::Unverified,
+                None => Change::AbsentFromComparable,
+            };
+            assert_eq!(case.changes(), [(change, reason)]);
+            assert_eq!(case.gate().1, Vec::from_iter(reason));
         }
     }
 

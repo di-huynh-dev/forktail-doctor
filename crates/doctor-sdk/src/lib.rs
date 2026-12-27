@@ -50,7 +50,7 @@ impl Doctor {
     }
 
     pub fn projects(&self) -> Result<ProjectList> {
-        report::projects(&self.store)
+        report::projects(&self.store, jiff::Timestamp::now())
     }
 
     /// Return saved evidence and recalculate coverage at the current time.
