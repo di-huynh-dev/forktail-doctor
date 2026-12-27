@@ -610,6 +610,28 @@ fn groups_are_matched_one_to_one_on_the_same_package() {
 }
 
 #[test]
+fn the_release_run_describes_the_current_matcher_and_data() {
+    let run = read(&bench().join("detection/release-run.json"));
+    let scorecard = read(&bench().join("scorecard.json"));
+    let data = &scorecard["datasets"]["independent_detection"];
+    assert_eq!(run["dataset_sha256"], data["sha256"]);
+    assert_eq!(run["matcher"], MATCHER);
+    assert_eq!(run["scoring_unit"], SCORING_UNIT);
+    assert_eq!(run["is_blind"], false);
+    assert_eq!(run["identical_results"], run["cases"]);
+    assert!(run["repeats"].as_u64().unwrap() >= 3);
+    for name in [
+        "commit",
+        "platform",
+        "median_ms",
+        "p95_ms",
+        "peak_memory_mib",
+    ] {
+        assert!(!run[name].is_null(), "{name}");
+    }
+}
+
+#[test]
 fn invented_and_lost_records_lower_the_score() {
     let row = |rule: &str| json!({"rule": rule, "category": "secrets"});
     let case = json!({"domain": "secrets", "expected": {"findings": [row("a"), row("b")]}});

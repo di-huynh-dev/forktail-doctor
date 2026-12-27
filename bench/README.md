@@ -62,11 +62,10 @@ The result covers Yarn Classic inventories matched offline against supplied npm 
 
 ### Release run
 
-`detection/release-run.json` records one run of a release build: the commit, dataset digest, matcher version, scoring unit, platform, three repetitions of every case, median and 95th percentile time, and peak memory. It also times a synthetic project with 2,000 packages and 10,000 advisories. Times include starting the program and hold only for the named platform.
+`detection/release-run.json` records one run of a release build: the commit, dataset digest, matcher version, scoring unit, platform, three repetitions of every case, median and 95th percentile time, and peak memory. It also times a synthetic project with 2,000 packages and 10,000 advisories. The script builds the committed source itself. Times include starting the program and hold only for the named platform.
 
 ```sh
-cargo build --release --locked
-python3 -I bench/detection/measure.py target/release/forktail-doctor
+python3 -I bench/detection/measure.py
 ```
 
 ### Delay after new advisory data

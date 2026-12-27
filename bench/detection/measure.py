@@ -1,7 +1,7 @@
 import hashlib
 import json
+import os
 import platform
-import resource
 import statistics
 import subprocess
 import sys
@@ -24,14 +24,21 @@ def write(folder, lockfile, manifest, advisories):
 
 def assess(program, folder):
     words = ["assess", "--lockfile", "yarn.lock", "--advisories", "advisories.json", "--format", "json"]
-    start = time.perf_counter()
-    done = subprocess.run([program, *words], cwd=folder, capture_output=True, env={})
-    spent = (time.perf_counter() - start) * 1000
-    return spent, done.returncode, json.loads(done.stdout or b"{}")
+    with (folder / "out").open("w+b") as out, (folder / "err").open("w+b") as err:
+        start = time.perf_counter()
+        child = subprocess.Popen([program, *words], cwd=folder, stdout=out, stderr=err, env={})
+        _, status, usage = os.wait4(child.pid, 0)
+        spent = (time.perf_counter() - start) * 1000
+        child.returncode = os.waitstatus_to_exitcode(status)
+        if child.returncode not in (0, 3, 4):
+            err.seek(0)
+            sys.exit(err.read().decode())
+        out.seek(0)
+        return spent, usage.ru_maxrss, child.returncode, json.loads(out.read())
 
 
-def peak_memory():
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+def peak_memory(runs):
+    peak = max(memory for _, memory, _, _ in runs)
     return round(peak / (1 << 20 if sys.platform == "darwin" else 1 << 10), 1)
 
 
@@ -62,27 +69,28 @@ def large(folder):
 
 
 def main():
-    program = str(Path(sys.argv[1]).resolve())
     git = lambda *words: subprocess.run(
         ["git", "-C", str(ROOT), *words], check=True, capture_output=True, text=True
     ).stdout.strip()
     if git("status", "--porcelain", "crates", "Cargo.lock"):
         sys.exit("Commit the source first, so the run can name the commit it measured")
+    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=ROOT, check=True)
+    name = "forktail-doctor.exe" if sys.platform == "win32" else "forktail-doctor"
+    program = str(ROOT / "target/release" / name)
     text = (ROOT / "bench/detection/heldout.json").read_bytes()
     cases = json.loads(text)["cases"]
-    times, same, matcher = [], 0, None
+    done, same, matcher = [], 0, None
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         for case in cases:
             write(folder, case["lockfile"], case["manifest"], case["advisories"])
             runs = [assess(program, folder) for _ in range(REPEATS)]
-            times += [spent for spent, _, _ in runs]
-            same += all(run[1:] == runs[0][1:] for run in runs)
-            matcher = runs[0][2].get("matcher", matcher)
-        small = peak_memory()
+            done += runs
+            same += all(run[2:] == runs[0][2:] for run in runs)
+            matcher = runs[0][3].get("matcher", matcher)
         large(folder)
         runs = [assess(program, folder) for _ in range(20)]
-        found = runs[0][2]["detection"]
+        found = runs[0][3]["detection"]
     report = {
         "schema_version": 1,
         "is_blind": False,
@@ -94,15 +102,15 @@ def main():
         "repeats": REPEATS,
         "cases": len(cases),
         "identical_results": same,
-        **summary(times),
-        "peak_memory_mib": small,
+        **summary([spent for spent, *_ in done]),
+        "peak_memory_mib": peak_memory(done),
         "large_synthetic": {
             "packages": found["components"],
             "advisories": found["advisories"],
             "affected": found["affected"],
             "runs": len(runs),
-            **summary([spent for spent, _, _ in runs]),
-            "peak_memory_mib": peak_memory(),
+            **summary([spent for spent, *_ in runs]),
+            "peak_memory_mib": peak_memory(runs),
         },
     }
     target = ROOT / "bench/detection/release-run.json"
