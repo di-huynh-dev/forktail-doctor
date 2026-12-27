@@ -427,7 +427,7 @@ fn score(cases: &[Value]) -> Value {
         total.0 += won;
         total.1 += of;
     }
-    let ratio = |won: u64, of: u64| (of > 0).then(|| won as f64 / of as f64);
+    let ratio = |won: u64, of: u64| (of > 0).then_some(won as f64 / of as f64);
     let detection = json!({
         "ecosystem": "yarn_classic",
         "matcher": MATCHER,
