@@ -10,7 +10,19 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Copy, Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { categories, filters, label, levels, matches, stepNotes, stepTitle, time } from "./model";
+import {
+  actionKey,
+  belongsToStep,
+  categories,
+  filters,
+  label,
+  levels,
+  link,
+  matches,
+  stepNotes,
+  stepTitle,
+  time,
+} from "./model";
 
 const subject = (f: FindingRow) => f.package || f.title || f.rule;
 function Detail({
@@ -24,9 +36,7 @@ function Detail({
 }) {
   const [decision, setDecision] = useState("acknowledged");
   const [copied, setCopied] = useState("");
-  const step = report.steps.find(
-    (s) => s.findings.includes(f.id) && (!f.package || s.subject === f.package),
-  );
+  const step = report.steps.find((s) => belongsToStep(f, s));
   const command = [
     `forktail-doctor decide --finding ${f.id} --disposition ${decision}`,
     decision !== "acknowledged" && '--reason "Say why"',
@@ -132,10 +142,13 @@ export function Findings({
     history.replaceState(null, "", `#issues?${params}`);
     onQuery();
   }
+  const selectedKey = params.get("action");
+  const action = report.steps.find((s) => actionKey(s) === selectedKey);
   const data = useMemo(() => {
     const p = new URLSearchParams(query);
-    return report.findings.filter((row) => matches(row, p));
-  }, [query, report.findings]);
+    if (p.has("action") && !action) return [];
+    return report.findings.filter((row) => (!action || belongsToStep(row, action)) && matches(row, p));
+  }, [query, report.findings, action]);
   const columns = useMemo<ColumnDef<FindingRow>[]>(
     () => [
       {
@@ -174,6 +187,17 @@ export function Findings({
   const pages = table.getPageCount();
   return (
     <>
+      {params.has("action") && (
+        <div className="hint">
+          <strong>
+            {action ? stepTitle(action) : "Action no longer available in the latest report"}
+          </strong>
+          {action && <small>{stepNotes(action)}</small>}
+          <a className="action" href={link("fixes", report.project.id)}>
+            Open Fix Center
+          </a>
+        </div>
+      )}
       <div className="filters">
         <label className="search">
           <Search />
@@ -206,14 +230,16 @@ export function Findings({
             )}
           </select>
         ))}
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={params.get("active") === "1"}
-            onChange={(e) => update("active", e.target.checked ? "1" : "")}
-          />
-          Open only
-        </label>
+        {!params.has("action") && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={params.get("active") === "1"}
+              onChange={(e) => update("active", e.target.checked ? "1" : "")}
+            />
+            Open only
+          </label>
+        )}
         <button
           type="button"
           className="action"

@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import {
+  actionKey,
+  actionLink,
   categories,
   coverageLabel,
   gap,
@@ -213,7 +215,11 @@ export function Overview({ report }: Props) {
       </div>
       <Panel
         title="What to do first"
-        action={<span className="muted">{report.steps.length} actions</span>}
+        action={
+          <a className="action" href={link("fixes", id)}>
+            Fix Center · {report.steps.length} <ArrowRight />
+          </a>
+        }
       >
         {!report.steps.length && (
           <p className="empty">
@@ -224,11 +230,7 @@ export function Overview({ report }: Props) {
           </p>
         )}
         {report.steps.slice(0, all ? undefined : 6).map((step, i) => (
-          <a
-            className="row task"
-            key={step.findings.join("-")}
-            href={link("issues", id, { category: step.category, q: step.subject, active: "1" })}
-          >
+          <a className="row task" key={actionKey(step)} href={actionLink(id, step)}>
             <span className="order">{String(i + 1).padStart(2, "0")}</span>
             <div className="grow">
               <strong>
@@ -428,7 +430,10 @@ export function History({ report }: Props) {
             <p>
               {e.changes
                 ? Object.entries(e.changes)
-                    .map(([k, n]) => `${n} ${k.replaceAll("_", " ")}`)
+                    .map(
+                      ([k, n]) =>
+                        `${n} ${k === "resolved" ? "absent in comparable reports" : k.replaceAll("_", " ")}`,
+                    )
                     .join(" · ")
                 : "No comparable earlier report"}
             </p>

@@ -1,7 +1,7 @@
 import { httpClient } from "@doctor/api-client";
-import type { CoverageRow } from "@doctor/types";
+import type { CoverageRow, FindingRow, Step } from "@doctor/types";
 import { expect, it } from "vitest";
-import { coverageLabel, gap, link } from "./model";
+import { actionKey, belongsToStep, coverageLabel, gap, link, severityOrder } from "./model";
 
 it("distinguishes advisory age from report age and scope exclusions", () => {
   const stale = { state: "incomplete", data_freshness: "stale", is_old: false } as CoverageRow;
@@ -31,4 +31,39 @@ it("delegates desktop report reads to the injected IPC transport", async () => {
     ["doctor_projects", undefined],
     ["doctor_report", { id: "prj-123" }],
   ]);
+});
+
+it("selects only the exact open package action across versions and parents", () => {
+  const step = {
+    kind: "update_package",
+    subject: "lib",
+    installed: "1",
+    brought_in_by: "parent",
+    findings: ["a"],
+  } as Step;
+  const row = {
+    is_open: true,
+    category: "dependencies",
+    package: "lib",
+    installed: "1",
+    brought_in_by: "parent",
+    id: "a",
+  } as FindingRow;
+  expect(belongsToStep(row, step)).toBe(true);
+  for (const change of [
+    { package: "lib-utils" },
+    { installed: "2" },
+    { brought_in_by: "other" },
+    { is_open: false },
+    { id: "b" },
+  ]) {
+    expect(belongsToStep({ ...row, ...change }, step)).toBe(false);
+  }
+  expect(actionKey({ ...step, installed: "2" })).not.toBe(actionKey(step));
+});
+it("ranks reported severity before volume and keeps missing evidence distinct", () => {
+  const zero = { critical: 0, high: 0, medium: 0, low: 0, info: 0, unknown: 0 };
+  const critical = { ...zero, critical: 1 };
+  const high = { ...zero, high: 50 };
+  expect([null, zero, high, critical].sort(severityOrder)).toEqual([critical, high, zero, null]);
 });

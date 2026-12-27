@@ -43,17 +43,21 @@ pub fn projects(store: &Store) -> Result<ProjectList> {
             .scans(&project.id)?
             .first()
             .map(|scan| scan.scanned_at);
-        projects.push((run.max(scan), project));
-    }
-    projects.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    let projects: Vec<_> = projects
-        .into_iter()
-        .map(|(checked_at, project)| ProjectSummary {
+        let latest: HashSet<_> = store.latest_runs(&project.id)?.into_iter().collect();
+        let reported = (!latest.is_empty()).then(|| {
+            runs.iter()
+                .filter(|r| latest.contains(&r.run.id))
+                .map(|r| r.counts)
+                .sum()
+        });
+        projects.push(ProjectSummary {
+            checked_at: run.max(scan),
+            reported,
             id: project.id.as_str().into(),
             name: project.name.to_string(),
-            checked_at,
-        })
-        .collect();
+        });
+    }
+    projects.sort_by_key(|p| std::cmp::Reverse(p.checked_at));
     Ok(ProjectList {
         schema_version: SCHEMA_VERSION,
         projects,

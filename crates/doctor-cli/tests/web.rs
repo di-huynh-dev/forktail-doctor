@@ -267,6 +267,12 @@ fn the_page_shows_the_latest_results_with_their_history() {
     let report = server.report();
     assert_eq!(report["summary"]["source_security"]["critical"], 0);
     assert_eq!(report["set_aside"], 1);
+    let list = server.json("api/projects");
+    assert_eq!(list["projects"][0]["reported"]["critical"], 1);
+    assert_eq!(
+        list["projects"][0]["reported"]["medium"],
+        report["summary"]["total"]["medium"]
+    );
     let found = report["findings"].as_array().unwrap();
     let found = found.iter().find(|finding| finding["id"] == id).unwrap();
     assert_eq!(found["status"], "false_positive");
@@ -404,6 +410,7 @@ fn live_coverage_uses_declared_parts_and_the_same_data_age_as_gate() {
         "json",
     ]);
     let before = server.report();
+    assert!(server.json("api/projects")["projects"][0]["reported"].is_null());
     assert_eq!(
         before["assessment"]["totals"]["dependencies"]["expected"],
         2

@@ -15,6 +15,18 @@ test("the embedded dashboard navigates saved evidence without external requests"
     await page.goto(url.href);
     await expect(page.getByText("Open findings")).toBeVisible();
     await expect(page.getByText("1/2 usable")).toBeVisible();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: /Fix Center/ })
+      .click();
+    await page.getByRole("button", { name: /Needs review/ }).click();
+    await page.getByLabel("Search actions").fill("sample-3");
+    await expect(page.getByText(/1 of 7 actions/)).toBeVisible();
+    await page.getByRole("link", { name: /Review route permissions/ }).click();
+    await expect(page.getByText("1 of 7 findings")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("1 of 7 findings")).toBeVisible();
+    await page.getByRole("link", { name: "Overview", exact: true }).click();
     await page.getByRole("link", { name: "View findings" }).click();
     await expect(page.getByText("7 of 7 findings")).toBeVisible();
     await expect(page.getByText("<b>Sample markup</b>")).toBeVisible();
@@ -36,6 +48,8 @@ test("the embedded dashboard navigates saved evidence without external requests"
     await expect(page.getByText("Check history")).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("link", { name: "Projects" }).click();
+    await page.getByLabel("Reported severity").selectOption("missing");
+    await expect(page.getByText("1 of 2")).toBeVisible();
     await page.getByRole("link", { name: /worker/ }).click();
     await expect(page.getByText("0/1 usable")).toBeVisible();
     await expect(page.getByText("No evidence")).toBeVisible();

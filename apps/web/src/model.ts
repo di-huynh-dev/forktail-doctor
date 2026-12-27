@@ -107,3 +107,27 @@ export function link(view: string, project: string, values: Record<string, strin
   if (project) params.set("project", project);
   return `#${view}${params.size ? `?${params}` : ""}`;
 }
+
+// Identify a saved action by the SDK grouping fields, never by a fuzzy package search.
+export function actionKey(s: Step) {
+  return JSON.stringify([s.kind, s.subject, s.installed, s.brought_in_by]);
+}
+export function actionLink(project: string, s: Step) {
+  return link("issues", project, { action: actionKey(s), active: "1" });
+}
+export function belongsToStep(row: FindingRow, s: Step) {
+  if (!row.is_open || !s.findings.includes(row.id)) return false;
+  if (s.kind === "update_package")
+    return (
+      row.category === "dependencies" &&
+      row.package === s.subject &&
+      row.installed === s.installed &&
+      row.brought_in_by === s.brought_in_by
+    );
+  return row.rule === s.subject;
+}
+export function severityOrder(a: Counts | null, b: Counts | null) {
+  if (!a || !b) return Number(!!b) - Number(!!a);
+  for (const k of levels) if (a[k] !== b[k]) return b[k] - a[k];
+  return 0;
+}

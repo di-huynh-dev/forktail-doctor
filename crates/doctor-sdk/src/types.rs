@@ -17,6 +17,8 @@ pub struct ProjectList {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Serialize)]
 pub struct ProjectSummary {
+    // Latest report per producer and scope, including set-aside items.
+    pub reported: Option<Counts>,
     pub id: String,
     pub name: String,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]

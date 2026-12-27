@@ -1,6 +1,5 @@
 import { type DoctorClient, httpClient } from "@doctor/api-client";
-import type { ProjectSummary } from "@doctor/types";
-import { Panel, Sheet } from "@doctor/ui";
+import { Sheet } from "@doctor/ui";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { setNonce } from "get-nonce";
 import {
@@ -18,11 +17,13 @@ import {
   Search,
   Sun,
   Terminal,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Findings } from "./findings";
 import { link, time } from "./model";
+import { FixCenter, Projects } from "./priorities";
 import { Coverage, History, Overview } from "./reports";
 import "./styles.css";
 
@@ -34,41 +35,11 @@ const client = new QueryClient({
 const views = [
   { id: "overview", name: "Overview", icon: LayoutDashboard },
   { id: "issues", name: "Findings", icon: FileSearch },
+  { id: "fixes", name: "Fix Center", icon: Wrench },
   { id: "coverage", name: "Coverage", icon: ScanLine },
   { id: "history", name: "History", icon: Clock },
   { id: "projects", name: "Projects", icon: Folders },
 ] as const;
-
-function Projects({ projects }: { projects: ProjectSummary[] }) {
-  const [search, setSearch] = useState("");
-  const rows = projects.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()));
-  return (
-    <Panel
-      title="Local projects"
-      action={
-        <input
-          aria-label="Filter projects"
-          placeholder="Filter projects"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      }
-    >
-      {rows.map((p) => (
-        <a className="row" href={link("overview", p.id)} key={p.id}>
-          <FolderGit2 />
-          <div className="grow">
-            <strong>{p.name}</strong>
-            <small>{p.id}</small>
-          </div>
-          <span>{time(p.checked_at)}</span>
-          <ArrowRight />
-        </a>
-      ))}
-      {!rows.length && <p className="empty">No matching projects.</p>}
-    </Panel>
-  );
-}
 
 function App({ api }: { api: DoctorClient }) {
   const [hash, setHash] = useState(location.hash);
@@ -153,6 +124,7 @@ function App({ api }: { api: DoctorClient }) {
             >
               <v.icon />
               {v.name}
+              {v.id === "fixes" && report && <span className="counter">{report.steps.length}</span>}
               {v.id === "issues" && report && <span className="counter">{report.findings.length}</span>}
             </a>
           ))}
@@ -259,6 +231,7 @@ function App({ api }: { api: DoctorClient }) {
               {current.id === "issues" && (
                 <Findings report={report} query={query ?? ""} onQuery={() => setHash(location.hash)} />
               )}
+              {current.id === "fixes" && <FixCenter report={report} />}
               {current.id === "coverage" && <Coverage report={report} query={query} />}
               {current.id === "history" && <History report={report} />}
             </div>

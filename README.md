@@ -77,6 +77,8 @@ forktail-doctor web
 
 Open the private address printed in the terminal. Use **Projects** to switch repositories, **Overview** to see priorities, **Findings** to filter and inspect a report, **Coverage** to identify gaps and **History** to compare checks. Press Cmd+K or Ctrl+K to jump between views and projects. The dashboard loads saved results when you return to the tab. Refresh also reloads scope and policy data. Neither action runs a scan.
 
+**Projects** sorts the latest reported counts by severity and includes set-aside findings. No evidence is distinct from zero reported findings. **Fix Center** prioritizes open actions. Filter by reported or inferred version, review possible breaking changes, and group by the recorded parent package. A parent is an attribution, not a complete dependency path. Select a row to see the matching findings for that action. An upgrade suggestion is not proof that a fix works. History distinguishes absence in comparable reports from a verified fix.
+
 Overview and Coverage show usable scopes against the declared total for each area. A missing scope stays visible even when another scope has a complete report. Report age and advisory data age are evaluated separately. Coverage shows the advisory source, revision, publication and acquisition times when available.
 
 The dashboard uses the latest saved gate policy when the evidence and scope declaration still match and no later scan has run. Otherwise it uses the default security policy. The recorded decision reflects its original evaluation time. The dashboard recalculates coverage at refresh time without saving a new decision.
