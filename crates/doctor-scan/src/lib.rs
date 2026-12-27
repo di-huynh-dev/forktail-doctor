@@ -42,6 +42,7 @@ use crate::{
 };
 
 const WORKERS: usize = 4;
+const REGISTRY_ADVISORIES: &str = "registry advisories";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 pub const SCANNED: [Category; 3] = [
     Category::Dependencies,
@@ -633,6 +634,7 @@ fn keep_results(
             revision: revision.clone(),
             observed_at: Some(now),
             skipped: (reads_source && snapshot.skipped > 0).then_some(snapshot.skipped),
+            ruleset: (!reads_source).then(|| REGISTRY_ADVISORIES.into()),
             confirm_complete: tool.is_complete_when_done,
             lockfile: job.lockfile,
             origin: Origin::Provider,

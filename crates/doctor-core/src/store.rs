@@ -1478,6 +1478,65 @@ mod tests {
     }
 
     #[test]
+    fn a_fix_stays_verified_only_while_the_evidence_holds() {
+        let desk = desk();
+        let project = &desk.project.id;
+        let mut store = Store::open(&desk.data).unwrap();
+        let time = |text: &str| text.parse::<Timestamp>().unwrap();
+        let import = |store: &mut Store, day: u8, scores: &[&str]| {
+            let at = format!("2026-01-{day:02}T00:00:00Z");
+            let mut report = sarif(&at, scores);
+            report["runs"][0]["tool"]["driver"]["rules"] = json!([{"id": "R0"}]);
+            save(store, &desk, &report, &at).run_ids.remove(0)
+        };
+        let first = import(&mut store, 1, &["8"]);
+        let run = store.load_run(project, &first).unwrap();
+        let key = &run.findings()[0].key.value;
+        let mark = |store: &mut Store, disposition, day: u8| {
+            let new = NewDecision {
+                run: &run,
+                finding_key: key,
+                disposition,
+                rationale: "checked",
+                actor: "me",
+                created_at: time(&format!("2026-01-{day:02}T01:00:00Z")),
+                expires_at: None,
+            };
+            store.decide(project, &new)
+        };
+        let fixed = crate::model::Disposition::VerifiedFixed;
+        let count = |store: &Store| {
+            let filter = FindingFilter {
+                disposition: Some(fixed),
+                limit: 10,
+                ..FindingFilter::default()
+            };
+            store.search(&filter).unwrap().total
+        };
+        assert!(mark(&mut store, fixed, 1).is_err());
+        mark(&mut store, crate::model::Disposition::Acknowledged, 1).unwrap();
+        store
+            .connection
+            .execute(
+                "UPDATE decisions SET disposition = 'verified_fixed',
+                    record = json_set(record, '$.disposition', 'verified_fixed')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(count(&store), 0);
+        let clean = import(&mut store, 2, &[]);
+        assert_eq!(count(&store), 0);
+        assert_eq!(mark(&mut store, fixed, 2).unwrap().confirmed_by, [clean]);
+        assert_eq!(count(&store), 1);
+        import(&mut store, 3, &["8"]);
+        assert_eq!(count(&store), 0);
+        import(&mut store, 4, &[]);
+        assert_eq!(count(&store), 0);
+        mark(&mut store, fixed, 4).unwrap();
+        assert_eq!(count(&store), 2);
+    }
+
+    #[test]
     fn records_from_before_the_upgrade_stay_readable_and_unverified() {
         let desk = desk();
         let project = &desk.project;

@@ -20,6 +20,7 @@ pub struct ProjectSummary {
     // Latest report per producer and scope, including set-aside items.
     pub reported: Option<Counts>,
     pub set_aside: Option<usize>,
+    pub counted: Vec<CountedReport>,
     pub coverage: Vec<CoverageRow>,
     pub id: String,
     pub name: String,
@@ -46,6 +47,7 @@ pub struct Report {
     // A null category has no evidence. The total counts open findings only.
     pub summary: BTreeMap<String, Option<Counts>>,
     pub set_aside: usize,
+    pub counted: Vec<CountedReport>,
     pub steps: Vec<Step>,
     pub coverage: Vec<CoverageRow>,
     pub assessment: Assessment,
@@ -83,6 +85,7 @@ pub struct CountedReport {
     pub scope: String,
     #[cfg_attr(feature = "bindings", ts(type = "string"))]
     pub at: Timestamp,
+    pub state: ScanState,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -164,6 +167,8 @@ pub struct FindingRow {
     pub reference: Option<String>,
     pub is_open: bool,
     pub status: FindingStatus,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub marked_fixed_at: Option<Timestamp>,
     pub reason: Option<String>,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
     pub expires_at: Option<Timestamp>,

@@ -677,7 +677,11 @@ fn evaluate(
                 )
             });
             let is_listed = !group(&run.producer.name, &run.scope, key).is_empty();
-            if is_serious && !is_listed && !known.contains(key) && !is_settled(key, &[], input) {
+            if is_serious
+                && !is_listed
+                && !known.contains(key)
+                && !is_settled(key, &[], Some(run.ordered_at()), input)
+            {
                 gaps.push(GateReason {
                     code: Reason::ReportsDisagree,
                     run_id: Some(run.id.clone()),
@@ -696,7 +700,7 @@ fn evaluate(
             let code = changed.reason.unwrap_or(Reason::AmbiguousMatch);
             let key = changed.finding.key.value.as_str();
             let settled = code == Reason::AmbiguousMatch
-                && is_settled(key, &group(&changed.tool, &changed.scope, key), input);
+                && is_settled(key, &group(&changed.tool, &changed.scope, key), None, input);
             let is_reported = matches!(
                 code,
                 Reason::ToolMissing
@@ -805,9 +809,17 @@ fn data_loss(before: &Evidence, after: &Evidence) -> Option<Reason> {
     }
 }
 
-fn is_settled(key: &str, group: &[&Finding], input: &GateInput<'_>) -> bool {
+fn is_settled(
+    key: &str,
+    group: &[&Finding],
+    listed_at: Option<Timestamp>,
+    input: &GateInput<'_>,
+) -> bool {
     input.decisions.get(key).is_some_and(|decision| {
+        let is_proven = !decision.confirmed_by.is_empty()
+            && listed_at.is_some_and(|listed_at| listed_at <= decision.created_at);
         decision.disposition != Disposition::Open
+            && (decision.disposition != Disposition::VerifiedFixed || is_proven)
             && decision.expires_at.is_none_or(|expiry| expiry > input.now)
             && decision
                 .reviewed
@@ -988,6 +1000,7 @@ mod tests {
                     created_at: "2026-05-01T00:00:00Z".parse().unwrap(),
                     expires_at: expires_at.map(|time| time.parse().unwrap()),
                     reviewed: Reviewed::of(run, &finding.key.value),
+                    confirmed_by: Vec::new(),
                 };
                 check_decision(&decision).unwrap();
                 self.decisions.insert(finding.key.value.clone(), decision);
@@ -1536,5 +1549,26 @@ mod tests {
         );
         case.base = vec![with(&[("A", "9.5")])];
         assert_eq!(case.gate().0, Verdict::Pass);
+    }
+
+    #[test]
+    fn a_fix_without_evidence_cannot_settle_a_disagreement() {
+        let listed = || vec![with(&[("A", "9.5")])];
+        let mut case = Case::new(vec![], listed()).decide(Disposition::VerifiedFixed, None);
+        case.head = vec![with(&[])];
+        case.rivals = listed();
+        let open = (Verdict::Inconclusive, vec![Reason::ReportsDisagree]);
+        assert_eq!(case.gate(), open);
+        let run = case.head[0].run().id.clone();
+        let listed_at = case.rivals[0].run().ordered_at();
+        for decision in case.decisions.values_mut() {
+            decision.confirmed_by = vec![run.clone()];
+            decision.created_at = listed_at;
+        }
+        assert_eq!(case.gate().0, Verdict::Pass);
+        for decision in case.decisions.values_mut() {
+            decision.created_at = "2020-01-01T00:00:00Z".parse().unwrap();
+        }
+        assert_eq!(case.gate(), open);
     }
 }

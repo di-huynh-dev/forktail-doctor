@@ -13,7 +13,7 @@ use crate::{
         SnapshotId,
     },
     policy::Policy,
-    review::{Diff, ExpectedRevision, GateInput, GateReport, check_decision, diff, gate},
+    review::{Change, Diff, ExpectedRevision, GateInput, GateReport, check_decision, diff, gate},
     store::{Store, damaged_record, storage_error, stored_name, to_json},
     text::SafeText,
 };
@@ -39,7 +39,66 @@ pub(super) struct GateRequest<'a> {
 }
 
 impl Store {
+    fn confirm_fix(&self, project: &ProjectId, key: &str) -> Result<Vec<RunId>> {
+        let mut latest = Vec::new();
+        for id in self.latest_runs(project)? {
+            latest.push(self.load_run(project, &id)?);
+        }
+        let lists_it = |run: &Evidence| run.findings().iter().any(|f| f.key.value == key);
+        if latest.iter().any(lists_it) {
+            return Err(Error::InvalidRecord(
+                "the latest report still lists this finding, so the fix is not verified",
+            ));
+        }
+        let mut confirmed_by = Vec::new();
+        for id in self.last_runs_with(project, key)? {
+            let before = self.load_run(project, &id)?;
+            let slot = |run: &Evidence| (run.run().producer.name.clone(), run.run().scope.clone());
+            let after = latest.iter().find(|run| slot(run) == slot(&before));
+            let found = diff(
+                std::slice::from_ref(&before),
+                after.map_or(&[], std::slice::from_ref),
+                &HashSet::new(),
+            );
+            let mut of_key = found.findings.iter().filter(|f| f.finding.key.value == key);
+            let (Some(after), true) = (
+                after,
+                of_key.all(|found| found.change == Change::AbsentFromComparable),
+            ) else {
+                return Err(Error::InvalidRecord(
+                    "no later complete check of the same tool, scope and rules shows that this finding is gone. Scan again before you mark it as fixed",
+                ));
+            };
+            confirmed_by.push(after.run().id.clone());
+        }
+        Ok(confirmed_by)
+    }
+
+    fn last_runs_with(&self, project: &ProjectId, key: &str) -> Result<Vec<RunId>> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT id FROM (SELECT r.id, ROW_NUMBER() OVER (PARTITION BY r.tool, r.scope
+                    ORDER BY r.order_ms DESC, r.import_seq DESC, r.run_index) AS age
+                 FROM runs r WHERE r.project_id = ?1
+                    AND EXISTS (SELECT 1 FROM findings f WHERE f.run_id = r.id AND f.key = ?2))
+                 WHERE age = 1",
+            )
+            .map_err(storage_error)?;
+        let rows = statement
+            .query_map(params![project.as_str(), key], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(storage_error)?;
+        rows.map(|row| RunId::parse(&row.map_err(storage_error)?).map_err(damaged_record))
+            .collect()
+    }
+
     pub fn decide(&mut self, project: &ProjectId, new: &NewDecision<'_>) -> Result<Decision> {
+        let confirmed_by = match new.disposition {
+            Disposition::VerifiedFixed => self.confirm_fix(project, new.finding_key)?,
+            _ => Vec::new(),
+        };
         self.write(|transaction| {
             let total: i64 = transaction
                 .query_row("SELECT COALESCE(MAX(seq), 0) FROM decisions", [], |row| row.get(0))
@@ -55,6 +114,7 @@ impl Store {
                 created_at: new.created_at,
                 expires_at: new.expires_at,
                 reviewed: Reviewed::of(new.run, new.finding_key),
+                confirmed_by,
             };
             check_decision(&decision)?;
             transaction

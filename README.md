@@ -81,6 +81,8 @@ Open the private address printed in the terminal. Use **Projects** to switch rep
 
 **History** never calls an absent finding fixed. A finding is absent in a comparable report when a complete check of the same tool, scope and rules no longer lists it. After a failed or partial check, other rules, or advisory data that is older or unknown, it counts as absent but not comparable. The lists show the latest 300 reports. Older reports still count and still mark a returning finding as reopened.
 
+`decide --disposition verified-fixed` needs that evidence too. Doctor refuses it while the latest report lists the finding in any scope, or when no later comparable check has run. The decision keeps the runs that confirmed it. If the finding comes back, it is open again. An older decision without such a run also counts as open. After `scan`, npm and pnpm packages can be verified this way. Yarn and Bun packages cannot, because `yarn audit` and `bun audit` do not prove that they checked every package.
+
 In JSON, `absent_in_comparable` holds the first number in `scan`, `digest` and the dashboard data. `resolved` holds the same value for older readers and is not a confirmed fix.
 
 Overview and Coverage show usable scopes against the declared total for each area. A missing scope stays visible even when another scope has a complete report. Report age and advisory data age are evaluated separately. Coverage shows the advisory source, revision, publication and acquisition times when available.

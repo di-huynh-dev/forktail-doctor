@@ -37,6 +37,8 @@ test("the embedded dashboard navigates saved evidence without external requests"
     await page.reload();
     await page.getByRole("button", { name: /Review route permissions/ }).click();
     const drawer = page.getByRole("dialog");
+    await expect(drawer.getByText(/cannot be marked as fixed yet/)).toBeVisible();
+    await expect(drawer.getByLabel("Decision").locator("option")).toHaveCount(3);
     await drawer.getByLabel("Decision").selectOption("accepted-risk");
     await expect(drawer.locator("code")).toContainText("--expires");
     await page.keyboard.press("Escape");

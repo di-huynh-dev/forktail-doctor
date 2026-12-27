@@ -354,6 +354,8 @@ pub struct Decision {
     pub expires_at: Option<Timestamp>,
     #[serde(default)]
     pub reviewed: Option<Reviewed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub confirmed_by: Vec<RunId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -468,6 +470,7 @@ mod tests {
             created_at: "2026-01-02T00:00:00Z".parse().unwrap(),
             expires_at: None,
             reviewed: None,
+            confirmed_by: Vec::new(),
         };
         let json = serde_json::to_value(&decision).unwrap();
         let mut keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();

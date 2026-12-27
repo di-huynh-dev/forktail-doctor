@@ -3,13 +3,15 @@ import type { Changes, CoverageRow, FindingRow, Step } from "@doctor/types";
 import { expect, it } from "vitest";
 import {
   actionKey,
-  basis,
   belongsToStep,
   changeText,
   coverageLabel,
   gap,
+  gapTexts,
   link,
+  reportText,
   severityOrder,
+  time,
 } from "./model";
 
 it("distinguishes advisory age from report age and scope exclusions", () => {
@@ -76,30 +78,32 @@ it("ranks reported severity before volume and keeps missing evidence distinct", 
   const high = { ...zero, high: 50 };
   expect([null, zero, high, critical].sort(severityOrder)).toEqual([critical, high, zero, null]);
 });
-it("names the reports behind a count and every area without a usable check", () => {
-  const row = (values: Partial<CoverageRow>) =>
-    ({ state: "checked", scope: "web", tool: null, at: null, is_old: false, ...values }) as CoverageRow;
+it("names every report behind a count, also one that did not finish", () => {
   const at = "2026-01-02T00:00:00Z";
+  const report = { tool: "Semgrep", scope: "web", at };
+  expect(reportText({ ...report, state: "checked" })).toBe(`Semgrep, web, ${time(at)}`);
+  expect(reportText({ ...report, state: "failed" })).toBe(`Semgrep, web, ${time(at)}, Failed`);
+  expect(reportText({ ...report, state: "incomplete" })).toBe(
+    `Semgrep, web, ${time(at)}, Partly checked`,
+  );
+});
+it("names every area without a usable check", () => {
+  const row = (values: Partial<CoverageRow>) =>
+    ({ state: "checked", scope: "web", is_old: false, ...values }) as CoverageRow;
   const coverage = [
-    row({ category: "dependencies", tool: "npm audit", at }),
+    row({ category: "dependencies" }),
     row({ category: "dependencies", scope: "worker", state: "not_scanned" }),
-    row({ category: "secrets", tool: "Gitleaks", at, is_old: true }),
+    row({ category: "secrets", is_old: true }),
     row({ category: "container", state: "not_scanned", scope: null }),
     row({ category: "infrastructure", state: "excluded", scope_state: "excluded" }),
-    row({ category: "source_security", tool: "Semgrep", at, state: "failed" }),
+    row({ category: "source_security", state: "failed" }),
   ];
-  const found = basis(coverage);
-  expect(found.reports.map((r) => [r.tool, r.scope])).toEqual([
-    ["npm audit", "web"],
-    ["Gitleaks", "web"],
-  ]);
-  expect(found.gaps).toEqual([
+  expect(gapTexts(coverage)).toEqual([
     "Dependencies / worker: Not scanned",
     "Secrets / web: Report expired",
     "Containers: Not scanned",
     "Source code / web: Failed",
   ]);
-  expect(basis([])).toEqual({ reports: [], gaps: [] });
 });
 it("never describes an absent finding as fixed or resolved", () => {
   const changes: Changes = {

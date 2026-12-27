@@ -1,11 +1,11 @@
-import type { CoverageRow } from "@doctor/types";
-import { basis, reportText, shorten } from "./model";
+import type { CountedReport, CoverageRow } from "@doctor/types";
+import { gapTexts, reportText, shorten } from "./model";
 
-export function Basis({ coverage }: { coverage: CoverageRow[] }) {
-  const { reports, gaps } = basis(coverage);
+export function Basis({ counted, coverage }: { counted: CountedReport[]; coverage: CoverageRow[] }) {
+  const gaps = gapTexts(coverage);
   return (
     <>
-      {reports.length > 0 && <small>Counted from {shorten(reports.map(reportText))}</small>}
+      {counted.length > 0 && <small>Counted from {shorten(counted.map(reportText))}</small>}
       {gaps.length > 0 && <small className="warn">Gaps: {shorten(gaps)}</small>}
     </>
   );

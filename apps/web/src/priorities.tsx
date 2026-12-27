@@ -82,7 +82,7 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
                 <small>
                   {time(p.checked_at)} · {p.id}
                 </small>
-                <Basis coverage={p.coverage} />
+                <Basis counted={p.counted} coverage={p.coverage} />
               </div>
             </a>
             <div className="flex flex-wrap items-center gap-2">

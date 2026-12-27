@@ -85,7 +85,13 @@ impl Store {
             require("f.id = ?", id.clone());
         }
         let disposition_now = format!(
-            "COALESCE((SELECT CASE WHEN d.expires_ms <= {} THEN 'open' ELSE d.disposition END FROM decisions d
+            "COALESCE((SELECT CASE WHEN d.expires_ms <= {} THEN 'open'
+                WHEN d.disposition = 'verified_fixed' AND (json_extract(d.record, '$.confirmed_by') IS NULL
+                    OR EXISTS (SELECT 1 FROM findings again JOIN runs later ON later.id = again.run_id
+                        WHERE again.project_id = f.project_id AND again.key = f.key
+                            AND (later.order_ms > unixepoch(json_extract(d.record, '$.created_at'), 'subsec') * 1000
+                                OR later.id IN ({LATEST_OF_EVERY_PROJECT})))) THEN 'open'
+                ELSE d.disposition END FROM decisions d
                 WHERE d.project_id = f.project_id AND d.finding_key = f.key ORDER BY d.seq DESC LIMIT 1), 'open')",
             filter.now.as_millisecond()
         );

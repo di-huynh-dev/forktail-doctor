@@ -728,10 +728,16 @@ pub fn finding(args: &Args) -> Result<Outcome, Failure> {
             .expires_at
             .map(|time| format!(", until {time}"))
             .unwrap_or_default();
+        let runs: Vec<_> = decision.confirmed_by.iter().map(RunId::as_str).collect();
+        let evidence = match (decision.disposition, runs.is_empty()) {
+            (Disposition::VerifiedFixed, true) => " without a check that confirms it".into(),
+            (Disposition::VerifiedFixed, false) => format!(", confirmed by {}", runs.join(", ")),
+            _ => String::new(),
+        };
         line(
             &format!("  {}", decision.created_at),
             format!(
-                "{} by {}{expiry}. {}",
+                "{} by {}{evidence}{expiry}. {}",
                 label(&decision.disposition),
                 decision.actor,
                 decision.rationale

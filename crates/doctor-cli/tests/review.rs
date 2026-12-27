@@ -347,6 +347,45 @@ fn a_decision_needs_a_reason_and_leaves_evidence_alone() {
 }
 
 #[test]
+fn a_fix_is_verified_by_a_later_check_and_not_by_a_claim() {
+    let desk = Desk::new();
+    desk.import(
+        &sarif("2026-01-01T00:00:00Z", &[("A", "9.5")]),
+        &["--ruleset", "r1"],
+    );
+    let found = desk.json(&["findings", "--format", "json"]);
+    let id = found["findings"][0]["finding"]["id"].as_str().unwrap();
+    let words = [
+        "decide",
+        "--finding",
+        id,
+        "--disposition",
+        "verified-fixed",
+        "--reason",
+        "Updated",
+    ];
+    let refused = desk.run(&words);
+    assert_eq!(refused.status.code(), Some(2));
+    let text = String::from_utf8(refused.stderr).unwrap();
+    assert!(text.contains("still lists this finding"), "{text}");
+    let status = |extra: &[&str]| {
+        let words = [&["finding", "--id", id, "--format", "json"], extra].concat();
+        desk.json(&words)["finding"]["disposition"].clone()
+    };
+    assert_eq!(status(&[]), "open");
+    desk.import(&sarif("2026-01-02T00:00:00Z", &[]), &["--ruleset", "r1"]);
+    assert_eq!(desk.run(&words).status.code(), Some(0));
+    assert_eq!(status(&[]), "verified_fixed");
+    let text = String::from_utf8(desk.run(&["finding", "--id", id]).stdout).unwrap();
+    assert!(text.contains(", confirmed by run-"), "{text}");
+    desk.import(
+        &sarif("2026-01-03T00:00:00Z", &[("A", "9.5")]),
+        &["--ruleset", "r1"],
+    );
+    assert_eq!(status(&[]), "open");
+}
+
+#[test]
 fn shared_advisories_count_projects_once() {
     let desk = Desk::new();
     let bom = |name: &str, severity: &str| {

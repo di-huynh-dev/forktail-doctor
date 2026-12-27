@@ -14,6 +14,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use doctor_core::{
+    import::{ImportContext, ImportOptions, ReportFormat, import_report},
+    input::{Limits, read_report},
+    model::Category,
+    store::Store,
+};
 use forktail_doctor_sdk::{
     Choice, Disposition, Doctor, Error, Offer, Progress, ScanOptions, Watch,
 };
@@ -129,6 +135,55 @@ fn an_application_can_preview_scan_and_decide() {
     let report = doctor.report_for_path(&app).unwrap();
     assert!(!report.findings[0].is_open);
     assert_eq!(report.set_aside, 1);
+}
+
+#[test]
+fn a_newer_report_replaces_the_row_of_the_scan_it_follows() {
+    let desk = Desk::new();
+    desk.tool("gitleaks", &format!("cat <<'END'\n{REPORT}\nEND"));
+    let (app, options) = (desk.path("app"), desk.options());
+    let watch = Watch {
+        is_cancelled: &AtomicBool::new(false),
+        on_progress: &|_| {},
+    };
+    let before = desk.doctor().scan(&app, &options, false, &watch).unwrap();
+    assert_eq!(before.counted.len(), 1);
+
+    let mut store = Store::open(&desk.path("data")).unwrap();
+    let project = Store::describe_project(&app).unwrap();
+    let path = desk.path("report.sarif");
+    fs::write(&path, REPORT.replace("api-key", "other-key")).unwrap();
+    let context = ImportContext {
+        root: &project.approved_root,
+        project_id: project.id.clone(),
+        imported_at: jiff::Timestamp::now(),
+        options: ImportOptions {
+            category: Some(Category::Secrets),
+            scope: Some(before.counted[0].scope.clone()),
+            ..Default::default()
+        },
+    };
+    let bytes = read_report(&path, &Limits::DEFAULT).unwrap();
+    let batch = import_report(&bytes, ReportFormat::Sarif, &context, &Limits::DEFAULT).unwrap();
+    store.save_import(&project, &batch).unwrap();
+
+    let doctor = desk.doctor();
+    let report = doctor.report_for_path(&app).unwrap();
+    let list = doctor.projects().unwrap();
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].rule, "other-key");
+    for (counted, coverage) in [
+        (&report.counted, &report.coverage),
+        (&list.projects[0].counted, &list.projects[0].coverage),
+    ] {
+        assert_eq!(counted.len(), 1);
+        assert!(counted[0].at > before.counted[0].at);
+        let rows = coverage
+            .iter()
+            .filter(|row| row.category == Category::Secrets);
+        let times: Vec<_> = rows.map(|row| row.at).collect();
+        assert_eq!(times, [Some(counted[0].at)]);
+    }
 }
 
 #[test]

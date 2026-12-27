@@ -97,7 +97,7 @@ function Distribution({ report }: Props) {
       </div>
       <footer>
         {report.set_aside} set aside · {report.findings.length} findings in latest reports
-        <Basis coverage={report.coverage} />
+        <Basis counted={report.counted} coverage={report.coverage} />
       </footer>
     </Panel>
   );

@@ -666,6 +666,43 @@ fn a_second_scan_shows_what_changed_and_respects_decisions() {
 }
 
 #[test]
+fn only_a_provably_complete_scan_verifies_an_updated_package() {
+    let npm_project = |desk: &Desk| {
+        desk.write("package.json", r#"{"dependencies": {"left": "^1.0.0"}}"#);
+        desk.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      left:\n        specifier: ^1.0.0\n        version: 1.0.0\n\npackages:\n\n  left@1.0.0:\n    resolution: {integrity: sha512-a==}\n\nsnapshots:\n\n  left@1.0.0: {}\n");
+    };
+    let mark = |desk: &Desk, finding: &str| {
+        let words = ["decide", "--finding", finding, "--reason", "Updated"];
+        let words = [&words[..], &["--disposition", "verified-fixed"]].concat();
+        desk.run(&words).status.code()
+    };
+
+    let desk = Desk::new();
+    npm_project(&desk);
+    desk.answer("npm", &npm(1, &[("left", 1, "high", "<1.4.0")]), 1);
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    let finding = report["steps"][0]["findings"][0].as_str().unwrap();
+    assert_eq!(mark(&desk, finding), Some(2));
+    desk.answer("npm", &npm(0, &[]), 0);
+    desk.scan(&ALL, &["--online"]);
+    assert_eq!(mark(&desk, finding), Some(2));
+    desk.answer("npm", &npm(1, &[]), 0);
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(check(&report, "dependencies")["state"], "checked");
+    assert_eq!(mark(&desk, finding), Some(0));
+
+    let desk = Desk::new();
+    desk.yarn_project();
+    desk.answer("yarn", &yarn(&[("left", 1, "high", "1")]), 8);
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    let finding = report["steps"][0]["findings"][0].as_str().unwrap();
+    desk.answer("yarn", &yarn(&[]), 0);
+    let (_, report) = desk.scan(&ALL, &["--online"]);
+    assert_eq!(check(&report, "dependencies")["state"], "unconfirmed");
+    assert_eq!(mark(&desk, finding), Some(2));
+}
+
+#[test]
 fn a_tool_that_takes_too_long_is_stopped() {
     let desk = Desk::new();
     desk.write("a.js", "x");

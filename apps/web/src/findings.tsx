@@ -49,6 +49,10 @@ function Detail({
     ["Severity", label(f.severity)],
     ["Reported level", f.reported_level],
     ["Status", label(f.status)],
+    [
+      "Marked as fixed",
+      f.marked_fixed_at && `${time(f.marked_fixed_at)}, but the latest report still lists it`,
+    ],
     ["Reason", f.reason],
     ["Until", f.expires_at && time(f.expires_at)],
     ["Installed", f.installed],
@@ -91,6 +95,10 @@ function Detail({
       <section className="decision">
         <h2>Record a decision</h2>
         <p>Run the command in the project folder. This dashboard is read-only.</p>
+        <p>
+          The latest report lists this finding, so it cannot be marked as fixed yet. Fix it and check
+          again.
+        </p>
         <select
           aria-label="Decision"
           value={decision}
@@ -102,7 +110,6 @@ function Detail({
           <option value="acknowledged">Acknowledge</option>
           <option value="false-positive">False positive</option>
           <option value="accepted-risk">Accept risk</option>
-          <option value="verified-fixed">Mark as fixed</option>
         </select>
         <code>{command}</code>
         <button

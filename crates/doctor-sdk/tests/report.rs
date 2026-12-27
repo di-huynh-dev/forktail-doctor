@@ -7,7 +7,9 @@ use doctor_core::{
     store::Store,
     text::SafeText,
 };
-use forktail_doctor_sdk::{Change, Choice, Disposition, Doctor, Report};
+use forktail_doctor_sdk::{
+    Change, Choice, Disposition, Doctor, Error, FindingStatus, Report, ScanState,
+};
 use jiff::{SignedDuration, Timestamp};
 
 const AUDIT: &str = "bun audit";
@@ -281,4 +283,108 @@ fn a_project_count_names_its_reports_and_gaps() {
         .collect();
     assert_eq!(places, expected);
     assert_eq!(places.len(), 6);
+}
+
+const FIXED: Choice<'static> = Choice {
+    disposition: Disposition::VerifiedFixed,
+    reason: "Synthetic",
+    actor: "test",
+    expires_at: None,
+};
+
+#[test]
+fn only_a_comparable_check_can_verify_a_fix() {
+    let mut desk = Desk::new();
+    let found = Input {
+        rules: &["one"],
+        ..CLEAN
+    };
+    let failed = Input {
+        is_finished: false,
+        ..CLEAN
+    };
+    let other_rules = Input {
+        ruleset: "v2",
+        ..CLEAN
+    };
+    desk.import(&found, hour(0));
+    let id = Doctor::project_id(desk.app()).unwrap();
+    let finding = desk.report().findings[0].id.as_str().to_owned();
+    let mut doctor = desk.doctor();
+    let mut mark = || doctor.decide(&id, &finding, &FIXED);
+    assert!(matches!(mark(), Err(Error::InvalidRecord(_))));
+    for (number, input) in [(1, failed), (2, other_rules)] {
+        desk.import(&input, hour(number));
+        assert!(matches!(mark(), Err(Error::InvalidRecord(_))));
+    }
+    desk.import(&CLEAN, hour(3));
+    mark().unwrap();
+    assert!(desk.report().findings.is_empty());
+    desk.import(&found, hour(4));
+    let report = desk.report();
+    let row = &report.findings[0];
+    assert!(row.is_open);
+    assert!(matches!(
+        row.status,
+        FindingStatus::Decision(Disposition::Open)
+    ));
+    assert!(row.marked_fixed_at.is_some());
+    assert_eq!(row.change, Some(Change::Reopened));
+    assert!(matches!(mark(), Err(Error::InvalidRecord(_))));
+}
+
+#[test]
+fn a_fix_in_one_scope_does_not_cover_another() {
+    let mut desk = Desk::new();
+    let found = Input {
+        rules: &["one"],
+        ..CLEAN
+    };
+    desk.import(&found, hour(0));
+    let finding = desk.report().findings[0].id.as_str().to_owned();
+    let worker = Input {
+        scope: "worker",
+        ..found
+    };
+    desk.import(&worker, hour(1));
+    desk.import(&CLEAN, hour(2));
+    let id = Doctor::project_id(desk.app()).unwrap();
+    let mark = desk.doctor().decide(&id, &finding, &FIXED);
+    assert!(matches!(mark, Err(Error::InvalidRecord(_))));
+}
+
+#[test]
+fn a_count_names_every_report_it_adds_up() {
+    let mut desk = Desk::new();
+    let web = Input {
+        rules: &["one"],
+        ..CLEAN
+    };
+    let worker = Input {
+        scope: "worker",
+        is_finished: false,
+        rules: &["two"],
+        ..CLEAN
+    };
+    desk.import(&web, hour(0));
+    desk.import(&worker, hour(1));
+    let list = desk.doctor().projects().unwrap();
+    let project = &list.projects[0];
+    let report = desk.report();
+    assert_eq!(project.reported.unwrap().unknown, 2);
+    for counted in [
+        &project.counted,
+        &report.counted,
+        &report.history[0].counted,
+    ] {
+        let parts: Vec<_> = counted
+            .iter()
+            .map(|part| (part.scope.as_str(), part.at, part.state))
+            .collect();
+        let expected = [
+            ("web", hour(0), ScanState::Checked),
+            ("worker", hour(1), ScanState::Failed),
+        ];
+        assert_eq!(parts, expected);
+    }
 }

@@ -52,6 +52,7 @@ pub fn projects(store: &Store, now: Timestamp) -> Result<ProjectList> {
         let scans = store.scans(&project.id)?;
         let scan = scans.first();
         let live = Live::load(store, &project.id, &latest, scan, now)?;
+        let superseded = superseded(store, &project.id, &latest, scan)?;
         let decisions = store.current_decisions(&project.id)?;
         let is_known = !latest.is_empty();
         let findings = || latest.iter().flat_map(Evidence::findings);
@@ -64,7 +65,8 @@ pub fn projects(store: &Store, now: Timestamp) -> Result<ProjectList> {
             checked_at: run.max(scan.map(|scan| scan.scanned_at)),
             reported: is_known.then(|| Counts::from_findings(findings())),
             set_aside: is_known.then(set_aside),
-            coverage: coverage(&latest, scan, now, &live),
+            counted: latest.iter().map(CountedReport::of).collect(),
+            coverage: coverage(&latest, scan, &superseded, now, &live),
             id: project.id.as_str().into(),
             name: project.name.to_string(),
         });
@@ -79,6 +81,18 @@ pub fn projects(store: &Store, now: Timestamp) -> Result<ProjectList> {
 fn slot(evidence: &Evidence) -> (&str, &str) {
     let run = evidence.run();
     (run.producer.name.as_str(), run.scope.as_str())
+}
+
+impl CountedReport {
+    fn of(evidence: &Evidence) -> Self {
+        let run = evidence.run();
+        Self {
+            tool: run.producer.name.to_string(),
+            scope: run.scope.to_string(),
+            at: run.ordered_at(),
+            state: ScanState::of(evidence),
+        }
+    }
 }
 
 fn look_back(runs: &[Evidence], scans: &[ScanRecord], earlier: &Earlier) -> Past {
@@ -169,14 +183,7 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord], earlier: &Earlier) -> Past
             gaps,
             changes,
             reported: Counts::from_findings(latest.values().flat_map(|run| run.findings())),
-            counted: latest
-                .iter()
-                .map(|((tool, scope), run)| CountedReport {
-                    tool: (*tool).into(),
-                    scope: (*scope).into(),
-                    at: run.run().ordered_at(),
-                })
-                .collect(),
+            counted: latest.values().map(|run| CountedReport::of(run)).collect(),
         });
     }
     past.events.reverse();
@@ -275,9 +282,31 @@ fn is_about(run: &Evidence, category: Category) -> bool {
         || run.findings().iter().any(|f| f.category == category)
 }
 
+fn superseded(
+    store: &Store,
+    project: &ProjectId,
+    latest: &[Evidence],
+    scan: Option<&ScanRecord>,
+) -> Result<HashSet<RunId>> {
+    let mut found = HashSet::new();
+    let checks = scan.iter().flat_map(|scan| &scan.checks);
+    for id in checks.filter_map(|check| check.run_id.as_ref()) {
+        if latest.iter().any(|run| run.run().id == *id) {
+            continue;
+        }
+        match store.load_run(project, id) {
+            Ok(_) => found.insert(id.clone()),
+            Err(Error::NotFound(_)) => continue,
+            Err(error) => return Err(error),
+        };
+    }
+    Ok(found)
+}
+
 fn coverage(
     runs: &[Evidence],
     scan: Option<&ScanRecord>,
+    superseded: &HashSet<RunId>,
     now: Timestamp,
     live: &Live,
 ) -> Vec<CoverageRow> {
@@ -287,6 +316,13 @@ fn coverage(
         .iter()
         .flat_map(|scan| scan.checks.iter().map(move |c| (scan, c)))
     {
+        if check
+            .run_id
+            .as_ref()
+            .is_some_and(|id| superseded.contains(id))
+        {
+            continue;
+        }
         listed.extend(check.run_id.as_ref());
         let is_unsupported = check.tool.is_none()
             && matches!(
@@ -347,7 +383,8 @@ fn status(finding: &Finding, is_open: bool, decision: Option<&Decision>) -> Find
         return FindingStatus::IgnoredByTool;
     }
     FindingStatus::Decision(match decision.map(|decision| decision.disposition) {
-        Some(disposition @ (Disposition::Acknowledged | Disposition::VerifiedFixed)) => disposition,
+        Some(Disposition::Acknowledged) => Disposition::Acknowledged,
+        Some(Disposition::VerifiedFixed) => Disposition::Open,
         Some(disposition) if !is_open => disposition,
         _ => Disposition::Open,
     })
@@ -398,6 +435,9 @@ fn describe(
         reference: finding.reference.as_ref().map(|url| url.as_str().into()),
         is_open,
         status: status(finding, is_open, decision),
+        marked_fixed_at: decision
+            .filter(|decision| decision.disposition == Disposition::VerifiedFixed)
+            .map(|decision| decision.created_at),
         reason: decision.map(|decision| decision.rationale.to_string()),
         expires_at: decision.and_then(|decision| decision.expires_at),
         change: change.copied(),
@@ -505,6 +545,7 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
     let newest_run = history.first().map(|summary| summary.run.ordered_at());
     let newest_scan = scans.first();
     let live = Live::load(store, &project.id, &latest, newest_scan, now)?;
+    let superseded = superseded(store, &project.id, &latest, newest_scan)?;
     Ok(Report {
         schema_version: SCHEMA_VERSION,
         project: Project {
@@ -518,8 +559,9 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         has_uncommitted_changes: newest_scan.and_then(|scan| scan.has_changes),
         summary,
         set_aside: findings.len() - open.len(),
+        counted: latest.iter().map(CountedReport::of).collect(),
         steps: plan(open.iter().copied(), &context_of(&latest, &scans)),
-        coverage: coverage(&latest, newest_scan, now, &live),
+        coverage: coverage(&latest, newest_scan, &superseded, now, &live),
         assessment: live.assessment,
         coverage_policy: live.policy,
         gate: live.gate,

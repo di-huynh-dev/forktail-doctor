@@ -19,7 +19,7 @@ pub use doctor_core::{
 };
 use doctor_core::{
     model::ProjectId,
-    store::{NewDecision, Store},
+    store::{FindingFilter, NewDecision, Store},
 };
 #[cfg(feature = "scan")]
 pub use scan::*;
@@ -64,7 +64,17 @@ impl Doctor {
 
     pub fn decide(&mut self, project: &str, finding: &str, choice: &Choice<'_>) -> Result<()> {
         let project = ProjectId::parse(project)?;
-        for id in self.store.latest_runs(&project)? {
+        let mut runs = self.store.latest_runs(&project)?;
+        if choice.disposition == Disposition::VerifiedFixed {
+            let earlier = self.store.search(&FindingFilter {
+                project: Some(project.clone()),
+                finding_id: Some(finding.into()),
+                limit: 1,
+                ..Default::default()
+            })?;
+            runs.extend(earlier.rows.into_iter().map(|row| row.run_id));
+        }
+        for id in runs {
             let run = self.store.load_run(&project, &id)?;
             let mut findings = run.findings().iter();
             let Some(found) = findings.find(|known| known.id.as_str() == finding) else {
