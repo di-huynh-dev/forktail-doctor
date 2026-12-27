@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "is_blind": true,
+  "commit": "c9d14ada04c325ac344f86d5c1d35654f04dc9c1",
+  "dataset": "bench/detection/set-2/heldout-2.json",
+  "dataset_sha256": "3548bf80c30c6891d54cf2f96d34156d36901178c55470ad30f93279af38a060",
+  "advisories_sha256": "08a530e8132139afd30da273a2cae248508db09a92c64227749c7c910e462632",
+  "scoring_unit": 2,
+  "normalization": "Groups are sorted lists of IDs and aliases. Packages are paired by name, raw version and, where stated, source. Rows with equal text are counted one by one",
+  "platform": "Darwin 24.6.0 arm64",
+  "network": "blocked",
+  "repeats": 3,
+  "tools": {
+    "doctor": {
+      "version": "Forktail Doctor 0.2.0",
+      "executable_sha256": "9e64526a06ff0a7fb595315c4698200b342256fa7e8ac10c1430d3ff04905e1e",
+      "identical_results": 186,
+      "cases": 186,
+      "finished": 185,
+      "incomplete_cases": 44,
+      "incomplete_with_exit_0": 0,
+      "identities": 366,
+      "identities_extra": 0,
+      "identities_exact": 364,
+      "unresolved_required": 60,
+      "unresolved_stated": 58,
+      "open_required": 65,
+      "open_stated": 63,
+      "states_right": 364,
+      "supported": {
+        "components": 306,
+        "accounted": 306,
+        "matched": 107,
+        "extra": 0,
+        "missing": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "full": {
+        "components": 366,
+        "accounted": 364,
+        "matched": 107,
+        "extra": 0,
+        "missing": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "differences": [
+        {
+          "case": "rawversion-08",
+          "problems": [
+            "ended with 2",
+            "saddler-x None file: not listed",
+            "cobbler-x v2.0.0 git: not listed"
+          ]
+        }
+      ]
+    }
+  }
+}
