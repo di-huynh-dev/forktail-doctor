@@ -18,6 +18,8 @@ import {
   label,
   levels,
   link,
+  problemKeys,
+  problemsIn,
   savedText,
   savedTone,
   severityOrder,
@@ -147,6 +149,7 @@ export function FixCenter({ report }: { report: Report }) {
   const [sort, setSort] = useState("priority");
   const [group, setGroup] = useState(false);
   const steps = report.steps;
+  const keys = problemKeys(report.findings);
   const filters: Record<string, (s: Step) => boolean> = {
     "All actions": () => true,
     "Reported fix": (s) => s.target?.source === "reported_fix",
@@ -162,7 +165,7 @@ export function FixCenter({ report }: { report: Report }) {
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
-  if (sort === "impact") rows.sort((a, b) => b.findings.length - a.findings.length);
+  if (sort === "impact") rows.sort((a, b) => problemsIn(b, keys) - problemsIn(a, keys));
   if (sort === "severity") rows.sort((a, b) => levels.indexOf(a.severity) - levels.indexOf(b.severity));
   const groups = new Map<string, Step[]>();
   for (const step of rows) {
@@ -291,7 +294,7 @@ export function FixCenter({ report }: { report: Report }) {
                 <div className="fix-impact">
                   <Badge tone={s.severity}>{label(s.severity)}</Badge>
                   <small>
-                    {s.findings.length} {s.findings.length === 1 ? "finding" : "findings"}
+                    {problemsIn(s, keys)} {problemsIn(s, keys) === 1 ? "finding" : "findings"}
                   </small>
                 </div>
                 <ChevronRight />

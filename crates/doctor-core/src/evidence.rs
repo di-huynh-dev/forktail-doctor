@@ -49,9 +49,13 @@ pub struct Counts {
 
 impl Counts {
     pub fn from_findings<'a>(findings: impl Iterator<Item = &'a Finding>) -> Counts {
+        Self::from_severities(findings.map(|finding| finding.severity))
+    }
+
+    pub fn from_severities(severities: impl Iterator<Item = Severity>) -> Counts {
         let mut counts = Counts::default();
-        for finding in findings {
-            *match finding.severity {
+        for severity in severities {
+            *match severity {
                 Severity::Critical => &mut counts.critical,
                 Severity::High => &mut counts.high,
                 Severity::Medium => &mut counts.medium,

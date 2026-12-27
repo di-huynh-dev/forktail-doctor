@@ -293,7 +293,7 @@ export function Findings({
         </button>
       </div>
       <Panel
-        title={`${data.length} of ${report.findings.length} findings`}
+        title={`${data.length} of ${reviewRows(report.findings).length} findings`}
         action={<span className="muted">{report.set_aside} set aside</span>}
       >
         <div className="results">

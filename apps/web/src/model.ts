@@ -173,6 +173,9 @@ export function reviewRows(rows: FindingRow[]): ReviewRow[] {
     return main ? [{ ...main, twins: group.filter((row) => row !== main) }] : [];
   });
 }
+export const problemKeys = (rows: FindingRow[]) => new Map(rows.map((row) => [row.id, row.review_key]));
+export const problemsIn = (step: Step, keys: ReturnType<typeof problemKeys>) =>
+  new Set(step.findings.map((id) => keys.get(id) ?? id)).size;
 export const toolsOf = (row: ReviewRow) =>
   [...new Set([row, ...row.twins].map((each) => each.tool))].join(" + ");
 export const fixText = (row: FindingRow) =>

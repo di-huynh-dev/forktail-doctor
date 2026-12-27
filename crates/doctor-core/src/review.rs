@@ -12,6 +12,7 @@ use crate::{
         Reviewed, Revision, RevisionSource, RunId, RunStatus, Severity, SnapshotId, TrustedKeyId,
     },
     policy::{Policy, PolicyRecord, SECURITY_CATEGORIES},
+    saved::is_from_another_matcher,
     text::SafeText,
     trust,
     yarn_lock::is_in_range,
@@ -936,10 +937,10 @@ pub fn dependency_gaps(
     run: &crate::model::Run,
     now: Timestamp,
     policy: &Policy,
-) -> [Option<Reason>; 2] {
+) -> [Option<Reason>; 3] {
     use crate::assessment::Freshness;
     let Some(data) = &run.data else {
-        return [None, None];
+        return [None, None, None];
     };
     let age = match data.freshness(now, run.observed_at, policy.max_age()) {
         Freshness::Current => None,
@@ -950,7 +951,12 @@ pub fn dependency_gaps(
         .inventory
         .as_ref()
         .is_some_and(|i| i.components == 0 || i.unresolved > 0 || i.workspace || i.missing_edges);
-    [age, incomplete.then_some(Reason::InventoryIncomplete)]
+    let is_outdated = run.status == RunStatus::Complete && is_from_another_matcher(run);
+    [
+        age,
+        incomplete.then_some(Reason::InventoryIncomplete),
+        is_outdated.then_some(Reason::CoverageIncomplete),
+    ]
 }
 
 fn evidence_problems(

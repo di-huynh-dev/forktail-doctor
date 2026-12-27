@@ -22,7 +22,7 @@ import {
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Findings } from "./findings";
-import { link, time } from "./model";
+import { link, reviewRows, time } from "./model";
 import { FixCenter, Projects } from "./priorities";
 import { Coverage, History, Overview } from "./reports";
 import "./styles.css";
@@ -125,7 +125,9 @@ function App({ api }: { api: DoctorClient }) {
               <v.icon />
               {v.name}
               {v.id === "fixes" && report && <span className="counter">{report.steps.length}</span>}
-              {v.id === "issues" && report && <span className="counter">{report.findings.length}</span>}
+              {v.id === "issues" && report && (
+                <span className="counter">{reviewRows(report.findings).length}</span>
+              )}
             </a>
           ))}
         </nav>

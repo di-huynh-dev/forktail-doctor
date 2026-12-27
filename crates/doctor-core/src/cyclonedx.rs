@@ -205,6 +205,7 @@ fn parse_component(item: &Value, relationships: &Relationships<'_>) -> Result<Co
         source: None,
         source_host: None,
         gap: None,
+        finding_count: None,
     })
 }
 

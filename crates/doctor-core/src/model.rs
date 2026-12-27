@@ -383,6 +383,8 @@ pub struct Component {
     pub source_host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap: Option<crate::detect::Gap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finding_count: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

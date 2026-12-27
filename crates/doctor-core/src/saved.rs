@@ -223,6 +223,11 @@ impl SavedAssessment {
     }
 }
 
+pub(crate) fn is_from_another_matcher(run: &Run) -> bool {
+    let is_own = run.origin == Origin::Doctor && run.producer.name.as_str() == PRODUCER;
+    is_own && run.ruleset.as_ref().map(SafeText::as_str) != Some(MATCHER)
+}
+
 pub fn limits_of(evidence: &Evidence, now: Timestamp, policy: &Policy) -> Vec<Reason> {
     let run = evidence.run();
     let is_partial = run.status != RunStatus::Complete;

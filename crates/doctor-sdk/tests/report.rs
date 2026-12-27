@@ -540,3 +540,44 @@ fn a_report_lists_known_problems_and_what_stayed_unchecked() {
     assert_eq!(finding.fix, Some(FixState::Unavailable));
     assert_eq!(finding.advisories, ["GHSA-aaaa-bbbb-0001"]);
 }
+
+#[test]
+fn a_problem_reported_by_two_tools_is_counted_once() {
+    let now = Timestamp::now();
+    let mut desk = Desk::new();
+    let record = |level: &str| {
+        format!(
+            r#"{{"id": "GHSA-aaaa-bbbb-0001", "database_specific": {{"severity": "{level}"}},
+                "affected": [{{"package": {{"ecosystem": "npm", "name": "left"}}, "ranges": [
+                    {{"type": "SEMVER", "events": [{{"introduced": "0"}}]}}]}}]}}"#
+        )
+    };
+    desk.assess(&format!("[{}]", record("MODERATE")), Some(now), now);
+    let found = format!(
+        r#"{{"results": [{{"source": {{"path": "yarn.lock", "type": "lockfile"}}, "packages": [
+            {{"package": {{"name": "left", "version": "1.5.0", "ecosystem": "npm"}},
+                "vulnerabilities": [{}]}}]}}]}}"#,
+        record("HIGH")
+    );
+    let bytes = desk.read(&found);
+    let project = Store::describe_project(&desk.app()).unwrap();
+    let context = ImportContext {
+        root: &project.approved_root,
+        project_id: project.id.clone(),
+        imported_at: now,
+        options: ImportOptions {
+            scope: Some("web".into()),
+            ..Default::default()
+        },
+    };
+    let batch = import_report(&bytes, ReportFormat::OsvScanner, &context, &Limits::DEFAULT);
+    desk.store.save_import(&project, &batch.unwrap()).unwrap();
+    let report = desk.report();
+    assert_eq!((report.findings.len(), report.steps.len()), (2, 1));
+    assert_eq!(report.findings[0].review_key, report.findings[1].review_key);
+    for name in ["total", "dependencies"] {
+        let counts = report.summary[name].as_ref().unwrap();
+        assert_eq!((counts.high, counts.medium), (1, 0), "{name}");
+    }
+    assert_eq!(report.set_aside, 0);
+}

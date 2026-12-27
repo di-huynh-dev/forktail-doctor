@@ -64,6 +64,7 @@ test("a problem found by two tools is shown once and their differences are expla
     await expect(check.getByText("Findings · 1 in both · 0 only from Doctor · 1 only")).toBeVisible();
     await expect(check.getByText(/Advisory interpretation: Doctor read the affected/)).toBeVisible();
     await expect(check.getByText("Exit code 1 · Findings reported")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Findings 2", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "See the affected packages" }).click();
     await expect(page.getByRole("row", { name: /left/ })).toHaveCount(2);
     const row = page.getByRole("button", { name: /Forktail Doctor \+ OSV-Scanner/ });
@@ -75,7 +76,9 @@ test("a problem found by two tools is shown once and their differences are expla
     await expect(page.getByRole("button", { name: /^Forktail Doctor/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "Fix Center" }).click();
-    await expect(page.getByRole("link", { name: /^left 1.5.0 → 2.0.0 .* 3 findings$/ })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: /^left 1.5.0 → 2.0.0 .* 2 findings$/ })).toHaveCount(1);
+    await page.getByRole("link", { name: "Overview" }).click();
+    await expect(page.getByText("0 set aside · 2 findings in latest reports")).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   } finally {

@@ -19,7 +19,7 @@ use crate::{
     },
     text::SafeText,
     tool_run::{Diagnostic, DiagnosticCode, ToolOutcome, ToolRun},
-    yarn_lock::host_of,
+    yarn_lock::{host_of, is_package_name, source_of},
 };
 
 pub const PRODUCER: &str = "OSV-Scanner";
@@ -55,19 +55,15 @@ pub struct StatedRun {
 pub fn read_run_info(bytes: &[u8]) -> Result<StatedRun> {
     const MAX_ITEMS: usize = 100;
     let info: RunInfo = serde_json::from_slice(bytes).map_err(|_| BAD_RUN)?;
-    let is_name = |name: &str| {
-        let is_plain = |b: u8| b.is_ascii_alphanumeric() || b" .:-_".contains(&b);
-        !name.is_empty() && name.len() <= 64 && name.bytes().all(is_plain)
-    };
     let mut names = info.ecosystems.iter().flatten();
     let mut others = info.diagnostics.iter().filter_map(|d| d.ecosystem.as_ref());
     let version = info.tool_version.as_ref();
     if info.schema_version != 1
         || info.diagnostics.len() > MAX_ITEMS
         || info.ecosystems.iter().flatten().count() > MAX_ITEMS
-        || !names.all(|name| is_name(name))
-        || !others.all(|name| is_name(name))
-        || version.is_some_and(|version| !is_name(version))
+        || !names.all(|name| is_ecosystem(name))
+        || !others.all(|name| is_ecosystem(name))
+        || version.is_some_and(|version| !is_ecosystem(version))
     {
         return Err(BAD_RUN);
     }
@@ -104,8 +100,49 @@ struct Package<'a> {
     host: Option<String>,
 }
 
-fn is_address(text: &str) -> bool {
-    text.contains("://") || text.starts_with("git@")
+const PUBLIC_MODULES: [&str; 5] = [
+    "cloud.google.com",
+    "golang.org",
+    "google.golang.org",
+    "gopkg.in",
+    "k8s.io",
+];
+
+fn is_plain(text: &str, more: &[u8]) -> bool {
+    let is_known = |b: u8| b.is_ascii_alphanumeric() || more.contains(&b);
+    !text.is_empty() && text.len() <= 100 && text.bytes().all(is_known)
+}
+
+fn is_ecosystem(name: &str) -> bool {
+    is_plain(name, b" .:-_")
+}
+
+fn is_public_name(ecosystem: &str, name: &str) -> bool {
+    if ecosystem == NPM {
+        return is_package_name(name);
+    }
+    let first = name.split('/').next().unwrap_or_default();
+    let is_known = |host| PUBLIC_MODULES.contains(&host) || host_of(host).is_some();
+    name.len() <= 214
+        && !name.contains(['\\', '@', '?', '#', '~'])
+        && !name.contains("//")
+        && !name.starts_with(['/', '.'])
+        && (!name.contains('/') || !first.contains('.') || is_known(first))
+}
+
+fn last_part(name: &str) -> &str {
+    let path = name.split(['?', '#']).next().unwrap_or_default();
+    let last = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\', ':']);
+    let last = last.map(|part| part.trim_end_matches(".git")).next();
+    last.filter(|part| is_package_name(part))
+        .unwrap_or("unknown")
+}
+
+fn address_of(ecosystem: &str, text: &str) -> Option<(PackageSource, Option<String>)> {
+    let is_address = text.contains("://") || text.starts_with("git@");
+    let found = source_of(text);
+    let is_foreign = (ecosystem == NPM || is_address) && found.0 != PackageSource::Registry;
+    is_foreign.then_some(found)
 }
 
 impl<'a> Package<'a> {
@@ -119,42 +156,40 @@ impl<'a> Package<'a> {
         let raw_name = raw_name.unwrap_or("unknown");
         let version = text("version");
         let ecosystem = text("ecosystem").unwrap_or(if has_commit { GIT } else { "" });
-        let address = [Some(raw_name), version]
-            .into_iter()
-            .flatten()
-            .find(|text| is_address(text));
-        let is_git = has_commit
-            || ecosystem == GIT
-            || address.is_some_and(|text| {
-                let path = text.split(['?', '#']).next().unwrap_or_default();
-                text.starts_with("git") || path.ends_with(".git")
-            });
-        let host = address.and_then(|text| {
-            let place = text.split_once("://").map_or(text, |(_, place)| place);
-            host_of(place.split(['/', '?', '#']).next()?)
-        });
-        let name = match is_address(raw_name) {
-            true => {
-                let path = raw_name.split(['?', '#']).next().unwrap_or_default();
-                let last = path.trim_end_matches('/').rsplit(['/', ':']).next();
-                last.unwrap_or_default().trim_end_matches(".git").to_owned()
-            }
-            false => raw_name.to_owned(),
-        };
-        let name = if name.is_empty() {
-            "unknown".into()
+        let ecosystem = if is_ecosystem(ecosystem) {
+            ecosystem
         } else {
-            name
+            ""
+        };
+        let is_named = is_public_name(ecosystem, raw_name);
+        let of_name = (!is_named)
+            .then(|| address_of(ecosystem, raw_name))
+            .flatten();
+        let of_version = version.and_then(|version| address_of(ecosystem, version));
+        let has_address = of_version.is_some();
+        let (source, host) = match of_name.or(of_version) {
+            Some((source, host)) => (Some(source), host),
+            None => (None, None),
+        };
+        let is_git = has_commit || ecosystem == GIT;
+        let is_text = |version: &&str| match ecosystem {
+            NPM => !version.contains(['/', '\\', '@']),
+            _ => is_plain(version, b".+-_:~^"),
         };
         Ok(Self {
-            name,
+            name: if is_named {
+                raw_name
+            } else {
+                last_part(raw_name)
+            }
+            .to_owned(),
             raw_name,
             ecosystem,
-            version: version.filter(|version| !is_address(version)),
-            source: match (is_git, address.is_some()) {
-                (true, _) => Some(PackageSource::Git),
-                (false, true) => Some(PackageSource::Url),
-                (false, false) => None,
+            version: version.filter(|_| !has_address).filter(is_text),
+            source: if is_git {
+                Some(PackageSource::Git)
+            } else {
+                source
             },
             host,
         })
@@ -171,6 +206,9 @@ impl<'a> Package<'a> {
         };
         if self.source.is_some() && self.ecosystem == NPM {
             return Some(Gap::OtherSource);
+        }
+        if self.ecosystem.is_empty() {
+            return Some(Gap::DataMissing);
         }
         let run_gap = run.and_then(|run| {
             let is_missing = |diagnostic: &&Diagnostic| {
@@ -302,7 +340,9 @@ impl Reader<'_> {
         let mut components = Vec::new();
         for entry in packages {
             let package = Package::read(&entry["package"])?;
-            for issue in issues(entry, &package, &mut self.budget)? {
+            let issues = issues(entry, &package, &mut self.budget)?;
+            let finding_count = Some(issues.len());
+            for issue in issues {
                 self.total += 1;
                 self.limits.check_results(self.total)?;
                 findings.push(finding(issue, &package, &mut self.ids)?);
@@ -318,6 +358,7 @@ impl Reader<'_> {
                 source: package.source,
                 source_host: package.host.clone(),
                 gap: package.gap(run),
+                finding_count,
             });
         }
         let part = (!is_only).then(|| {
@@ -344,15 +385,12 @@ fn summarize(
         reasons.push(problem.to_owned());
         is_partial = true;
     }
-    if run.is_none() {
+    if run.is_none_or(|run| run.exit_code.is_none()) {
+        is_partial = true;
         reasons.push(
-            "The report does not say how OSV-Scanner ended. Add a run description with --run-info"
+            "The report does not say how OSV-Scanner ended. Add a run description with an exit code, using --run-info"
                 .into(),
         );
-    }
-    if outcome == ToolOutcome::FindingsReported && findings.is_empty() && part.is_none() {
-        reasons.push("OSV-Scanner ended as if it had findings, but the report has none".into());
-        is_partial = true;
     }
     for diagnostic in run.iter().flat_map(|run| &run.diagnostics) {
         reasons.push(diagnostic.describe());
@@ -423,15 +461,23 @@ pub(crate) fn parse(
         ids: FindingIds::default(),
         total: 0,
     };
-    if sources.is_empty() {
-        return Ok(vec![reader.read_source(None, true)?]);
-    }
-    let is_only = sources.len() == 1;
-    let runs: Vec<_> = sources
+    let is_only = sources.len() <= 1;
+    let mut runs: Vec<_> = sources
         .iter()
         .map(|source| reader.read_source(Some(source), is_only))
         .collect::<Result<_>>()?;
-    if outcome == ToolOutcome::NothingReported && runs.iter().any(|run| !run.findings.is_empty()) {
+    if runs.is_empty() {
+        runs.push(reader.read_source(None, true)?);
+    }
+    let has_findings = runs.iter().any(|run| !run.findings.is_empty());
+    if outcome == ToolOutcome::FindingsReported && !has_findings {
+        for run in &mut runs {
+            let reason = "OSV-Scanner ended as if it had findings, but the report has none";
+            run.reasons.push(reason.into());
+            run.completeness = Completeness::Partial;
+        }
+    }
+    if outcome == ToolOutcome::NothingReported && has_findings {
         return Err(Error::Conflict(
             "the run description says that OSV-Scanner found nothing, but the report has findings. Use the description of the same run",
         ));

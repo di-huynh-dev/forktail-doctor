@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use serde::Serialize;
 
@@ -10,8 +10,9 @@ use crate::{
     model::{Component, ProjectId, RunId, RunStatus},
     osv_scanner::{self, NPM},
     plan::package_name,
-    saved::{Outcome, PRODUCER, SavedAssessment},
+    saved::{Outcome, PRODUCER, SavedAssessment, is_from_another_matcher},
     store::Store,
+    text::SafeText,
     tool_run::ToolRun,
 };
 
@@ -190,6 +191,7 @@ fn reported(other: &Evidence) -> Vec<Reported<'_>> {
             let purl = component.purl.as_ref().map(ToString::to_string);
             let version = component.version.as_ref().map(ToString::to_string);
             let groups = groups.get(&purl.map(|purl| (purl, version)));
+            let groups = groups.filter(|_| component.finding_count != Some(0));
             let mut groups = groups.cloned().unwrap_or_default();
             groups.sort();
             groups.dedup();
@@ -211,44 +213,85 @@ fn rank(source: Option<PackageSource>) -> u8 {
     }
 }
 
+type Place<'a> = (&'a str, Option<&'a str>, Option<PackageSource>);
+
+fn place_of<'a>(other: &Reported<'a>) -> Place<'a> {
+    let component = other.component;
+    let version = component.version.as_ref().map(|version| version.as_str());
+    (component.name.as_str(), version, component.source)
+}
+
 fn pair<'a>(
     rows: &'a [Outcome],
     others: &'a [Reported<'a>],
 ) -> Vec<(Option<&'a Outcome>, Option<&'a Reported<'a>>)> {
-    let mut left: Vec<_> = others.iter().collect();
-    left.sort_by_key(|other| rank(other.component.source));
-    let mut rows: Vec<_> = rows.iter().collect();
-    rows.sort_by_key(|row| rank(row.source));
-    let mut pairs = Vec::new();
-    let mut alone = Vec::new();
-    let text = |row: &'a Outcome| row.raw_version.as_deref().or(row.version.as_deref());
-    for row in rows {
-        let same = left.iter().position(|other| {
-            let version = other
-                .component
-                .version
-                .as_ref()
-                .map(|version| version.as_str());
-            is_npm(other.component)
-                && row.name.as_deref() == Some(other.component.name.as_str())
-                && (version == text(row) || version.is_some() && version == row.version.as_deref())
-        });
-        match same {
-            Some(index) => pairs.push((Some(row), Some(left.remove(index)))),
-            None => alone.push(row),
+    let mut left: BTreeMap<Place<'_>, VecDeque<usize>> = BTreeMap::new();
+    let mut from_git: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (index, other) in others.iter().enumerate() {
+        if is_npm(other.component) {
+            left.entry(place_of(other)).or_default().push_back(index);
+        } else if other.component.source == Some(PackageSource::Git) {
+            let name = other.component.name.as_str();
+            from_git.entry(name).or_default().push_back(index);
         }
     }
-    for row in alone {
-        let is_git = row.source == Some(PackageSource::Git);
-        let same = left.iter().position(|other| {
-            is_git
-                && other.component.source == Some(PackageSource::Git)
-                && row.name.as_deref() == Some(other.component.name.as_str())
+    let mut take = |place| left.get_mut(&place)?.pop_front();
+    let mut partners: Vec<Option<usize>> = vec![None; rows.len()];
+    let mut order: Vec<_> = (0..rows.len()).collect();
+    order.sort_by_key(|index| rank(rows[*index].source));
+    for &index in &order {
+        let row = &rows[index];
+        let Some(name) = row.name.as_deref() else {
+            continue;
+        };
+        let text = row.raw_version.as_deref().or(row.version.as_deref());
+        let versions = [Some(text), row.version.as_deref().map(Some)];
+        let sources = [Some(row.source), row.source.map(|_| None)];
+        partners[index] = sources.into_iter().flatten().find_map(|source| {
+            let mut versions = versions.into_iter().flatten();
+            versions.find_map(|version| take((name, version, source)))
         });
-        pairs.push((Some(row), same.map(|index| left.remove(index))));
     }
-    pairs.extend(left.into_iter().map(|other| (None, Some(other))));
+    for ((name, _, source), places) in left {
+        if source == Some(PackageSource::Git) {
+            from_git.entry(name).or_default().extend(places);
+        }
+    }
+    let is_open = |row: &Outcome| row.source == Some(PackageSource::Git);
+    for &index in &order {
+        if partners[index].is_none() && is_open(&rows[index]) {
+            let name = rows[index].name.as_deref().unwrap_or_default();
+            partners[index] = from_git.get_mut(name).and_then(VecDeque::pop_front);
+        }
+    }
+    let mut is_taken = vec![false; others.len()];
+    let mut seen = BTreeSet::new();
+    for &index in partners.iter().flatten() {
+        is_taken[index] = true;
+        seen.insert(identity_of(&others[index]));
+    }
+    let mut pairs: Vec<_> = order
+        .into_iter()
+        .map(|index| {
+            (
+                Some(&rows[index]),
+                partners[index].map(|other| &others[other]),
+            )
+        })
+        .collect();
+    let alone = others
+        .iter()
+        .zip(is_taken)
+        .filter(|(_, is_taken)| !is_taken);
+    for (other, _) in alone.filter(|(other, _)| seen.insert(identity_of(other))) {
+        pairs.push((None, Some(other)));
+    }
     pairs
+}
+
+fn identity_of<'a>(other: &'a Reported<'_>) -> (Option<&'a str>, Place<'a>) {
+    let ecosystem = other.component.ecosystem.as_ref();
+    (ecosystem.map(SafeText::as_str), place_of(other))
 }
 
 struct Groups {
@@ -467,12 +510,21 @@ fn unmatched<'a>(pairs: &[(Option<&'a Outcome>, Option<&'a Reported<'a>>)]) -> N
 
 fn side(run: &Evidence) -> Compared {
     let reasons = run.coverage().iter().flat_map(|row| &row.reasons);
+    let is_outdated = is_from_another_matcher(run.run());
+    let outdated =
+        is_outdated.then_some("An earlier version of Doctor made this assessment. Save it again");
     Compared {
         run_id: run.run().id.clone(),
         tool: run.run().producer.name.to_string(),
         version: run.run().producer.version.as_ref().map(ToString::to_string),
-        status: run.run().status,
-        reasons: reasons.map(ToString::to_string).collect(),
+        status: match (run.run().status, is_outdated) {
+            (RunStatus::Complete, true) => RunStatus::Partial,
+            (status, _) => status,
+        },
+        reasons: reasons
+            .map(ToString::to_string)
+            .chain(outdated.map(str::to_owned))
+            .collect(),
     }
 }
 
@@ -517,7 +569,7 @@ pub fn crosscheck(saved: &SavedAssessment, doctor: &Evidence, other: &Evidence) 
         is_comparable,
         identities: Identities {
             doctor: saved.rows.len(),
-            other: others.len(),
+            other: pairs.iter().filter(|(_, other)| other.is_some()).count(),
             shared: pairs
                 .iter()
                 .filter(|(row, other)| row.is_some() && other.is_some())

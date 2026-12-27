@@ -24,7 +24,10 @@ import {
   label,
   levels,
   link,
+  problemKeys,
+  problemsIn,
   reportText,
+  reviewRows,
   shorten,
   stepNotes,
   stepTitle,
@@ -98,7 +101,7 @@ function Distribution({ report }: Props) {
         </div>
       </div>
       <footer>
-        {report.set_aside} set aside · {report.findings.length} findings in latest reports
+        {report.set_aside} set aside · {reviewRows(report.findings).length} findings in latest reports
         <Basis counted={report.counted} coverage={report.coverage} project={report.project.id} />
       </footer>
     </Panel>
@@ -214,6 +217,7 @@ export function Overview({ report }: Props) {
   const [all, setAll] = useState(false);
   const id = report.project.id;
   const titles = new Map(report.findings.map((f) => [f.id, f.title]));
+  const keys = problemKeys(report.findings);
   return (
     <>
       <div className="overview">
@@ -246,8 +250,8 @@ export function Overview({ report }: Props) {
                   : stepTitle(step)}
               </strong>
               <small>
-                {categories[step.category]} · {step.findings.length}{" "}
-                {step.findings.length === 1 ? "result" : "results"}{" "}
+                {categories[step.category]} · {problemsIn(step, keys)}{" "}
+                {problemsIn(step, keys) === 1 ? "result" : "results"}{" "}
                 {stepNotes(step) && ` · ${stepNotes(step)}`}
               </small>
             </div>

@@ -235,3 +235,154 @@ fn each_lockfile_of_one_report_gets_its_own_scope_and_no_private_path() {
     let (_, whole) = desk.run(&["export", "--run", run]);
     assert!(!whole.to_string().contains("private-client"), "{whole}");
 }
+
+fn package(name: &str, version: &str, more: &Value) -> Value {
+    let mut package = json!({"name": name, "version": version, "ecosystem": "npm"});
+    let more = more.as_object().unwrap().clone();
+    package.as_object_mut().unwrap().extend(more);
+    json!({"package": package})
+}
+
+fn report(packages: &[Value]) -> String {
+    let source = json!({"path": "yarn.lock", "type": "lockfile"});
+    json!({"results": [{"source": source, "packages": packages}]}).to_string()
+}
+
+#[test]
+fn a_person_cannot_confirm_a_run_whose_end_is_unknown() {
+    let desk = desk(&named("zero-match"));
+    let confirmed = |desk: &Desk, more: &[&str]| {
+        let (code, imported) = desk.import(&[more, &["--confirm-complete"]].concat());
+        assert_eq!(code, Some(0), "{imported}");
+        imported["runs"][0]["status"].clone()
+    };
+    assert_eq!(confirmed(&desk, &[]), "partial");
+    desk.write(
+        "run.json",
+        r#"{"schema_version": 1, "lists_all_packages": true}"#,
+    );
+    assert_eq!(confirmed(&desk, &["--run-info", "run.json"]), "partial");
+    let info = json!({"schema_version": 1, "exit_code": 0, "lists_all_packages": true});
+    desk.write("run.json", &info.to_string());
+    assert_eq!(confirmed(&desk, &["--run-info", "run.json"]), "complete");
+    let unnamed = package("left", "1.0.0", &json!({"ecosystem": ""}));
+    desk.write("osv.json", &report(&[unnamed]));
+    assert_eq!(confirmed(&desk, &["--run-info", "run.json"]), "partial");
+}
+
+#[test]
+fn an_exit_code_without_its_findings_is_a_gap_in_every_lockfile() {
+    let desk = desk(&named("zero-match"));
+    let source = |path: &str| {
+        let packages = [package("left", "1.0.0", &json!({}))];
+        json!({"source": {"path": path, "type": "lockfile"}, "packages": packages})
+    };
+    let report = json!({"results": [source("yarn.lock"), source("web/yarn.lock")]});
+    desk.write("osv.json", &report.to_string());
+    let info = json!({"schema_version": 1, "exit_code": 1, "lists_all_packages": true});
+    desk.write("run.json", &info.to_string());
+    let (_, imported) = desk.import(&STATED);
+    for run in imported["runs"].as_array().unwrap() {
+        assert_eq!(run["status"], "partial", "{run}");
+    }
+}
+
+#[test]
+fn addresses_and_paths_of_the_other_tool_are_never_kept() {
+    let desk = desk(&named("zero-match"));
+    let none = json!({});
+    let packages = [
+        package("left", "file:../secretdir/left", &none),
+        package("left", "link:../secretdir/left", &none),
+        package("left", "github:privorg/tool#abc", &none),
+        package("left", "deploy@git.corp.example:privorg/tool.git", &none),
+        package("left", "git.corp.example/privorg/tool/abc", &none),
+        package("/Users/bob/secretdir/left", "1.0.0", &none),
+        package("../secretdir/left", "1.0.0", &none),
+        package("deploy@git.corp.example:privorg/tool.git", "1.0.0", &none),
+        package(
+            "left",
+            "1.0.0",
+            &json!({"ecosystem": "https://u:s3cret@corp.example/x"}),
+        ),
+        package(
+            "git.corp.example/privorg/tool",
+            "1.0.0",
+            &json!({"ecosystem": "Go"}),
+        ),
+        package(
+            "github.com/public/tool",
+            "1.0.0",
+            &json!({"ecosystem": "Go"}),
+        ),
+    ];
+    desk.write("osv.json", &report(&packages));
+    let (code, imported) = desk.import(&STATED);
+    assert_eq!(code, Some(0), "{imported}");
+    let run = imported["runs"][0]["run_id"].as_str().unwrap();
+    let (_, exported) = desk.run(&["export", "--run", run]);
+    let (_, compared) = desk.run(&["crosscheck", "--format", "json"]);
+    let text = format!("{exported}{compared}");
+    for private in [
+        "secretdir",
+        "privorg",
+        "corp.example",
+        "bob",
+        "s3cret",
+        "deploy",
+    ] {
+        assert!(!text.contains(private), "{private}: {text}");
+    }
+    assert!(text.contains("github.com/public/tool"));
+    let components = exported["components"].as_array().unwrap();
+    let of = |name: &str| {
+        components
+            .iter()
+            .map(|component| component[name].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of("source")[..5], ["file", "link", "git", "git", "other"]);
+    assert!(
+        of("gap")[..8].iter().all(|gap| gap == "other_source"),
+        "{:?}",
+        of("gap")
+    );
+}
+
+#[test]
+fn repeated_packages_and_copies_from_git_are_paired_by_their_source() {
+    let case = named("affected");
+    let desk = desk(&case);
+    let known = case["osv_report"]["results"][0]["packages"][0].clone();
+    let from_git = package("left", "1.0.0", &json!({"commit": "a".repeat(40)}));
+    let compare = |packages: &[Value], exit_code: u8| {
+        desk.write("osv.json", &report(packages));
+        let info = json!({"schema_version": 1, "tool_version": format!("t{}{exit_code}", packages.len()),
+            "exit_code": exit_code, "lists_all_packages": true, "ecosystems": ["npm"]});
+        desk.write("run.json", &info.to_string());
+        let (code, imported) = desk.import(&STATED);
+        assert_eq!(code, Some(0), "{imported}");
+        desk.run(&["crosscheck", "--format", "json"]).1["crosschecks"][0].clone()
+    };
+    let one = json!({"shared": 1, "only_doctor": 0, "only_other": 0});
+    let twice = compare(&[known.clone(), known.clone()], 1);
+    assert_eq!(twice["agreement"], one, "{twice}");
+    assert_eq!(twice["packages"].as_array().unwrap().len(), 1);
+    let mixed = compare(&[from_git.clone(), known], 1);
+    assert_eq!(mixed["agreement"], one, "{mixed}");
+    let copies = mixed["packages"].as_array().unwrap();
+    let copy = copies.iter().find(|copy| copy["source"] == "git").unwrap();
+    assert_eq!(
+        (&copy["doctor"], &copy["other"]),
+        (&Value::Null, &json!("not_settled"))
+    );
+    let only_git = compare(&[from_git], 0);
+    let packages = only_git["packages"].as_array().unwrap();
+    assert_eq!(packages.len(), 2, "{only_git}");
+    for package in packages {
+        assert_eq!(
+            package["differences"][0]["kind"], "source_identity",
+            "{package}"
+        );
+    }
+}

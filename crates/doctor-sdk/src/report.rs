@@ -10,7 +10,9 @@ use doctor_core::{
     context::ProjectContext,
     crosscheck::review_keys,
     evidence::{Counts, Evidence},
-    model::{Category, Decision, Disposition, Finding, FindingId, Origin, ProjectId, RunId},
+    model::{
+        Category, Decision, Disposition, Finding, FindingId, Origin, ProjectId, RunId, Severity,
+    },
     plan::plan,
     policy::SECURITY_CATEGORIES,
     review::{Change, diff, open_findings},
@@ -514,7 +516,7 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
     }
     let past = look_back(&runs, &shown, &earlier);
     let decisions = store.current_decisions(&project.id)?;
-    let mut open = Vec::new();
+    let mut scoped = Vec::new();
     let mut findings = Vec::new();
     for run in &latest {
         let is_counted = open_findings(run, &decisions, now);
@@ -530,7 +532,8 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
                 describe(run, finding, &past, decision, is_open),
             ));
         }
-        open.extend(is_counted);
+        let scope = run.run().scope.as_str();
+        scoped.extend(is_counted.iter().map(|finding| (scope, *finding)));
     }
     let shown = latest
         .iter()
@@ -539,6 +542,21 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         row.review_key = key;
     }
     findings.sort_by_key(|(severity, place, _)| (*severity, *place));
+    let mut problems: HashMap<&str, Option<(Category, Severity)>> = HashMap::new();
+    for (severity, _, row) in &findings {
+        let known = problems.entry(&row.review_key).or_default();
+        if row.is_open && known.is_none() {
+            *known = Some((row.category, *severity));
+        }
+    }
+    let set_aside = problems.values().filter(|open| open.is_none()).count();
+    let open: Vec<_> = problems.into_values().flatten().collect();
+    let count = |category: Option<Category>| {
+        let open = open
+            .iter()
+            .filter(|(own, _)| category.is_none_or(|c| c == *own));
+        Counts::from_severities(open.map(|(_, severity)| *severity))
+    };
     let mut categories = SECURITY_CATEGORIES.to_vec();
     categories.extend(
         [Category::CodeQuality, Category::Unknown]
@@ -549,17 +567,13 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         .into_iter()
         .map(|category| {
             let is_known = latest.iter().any(|run| is_about(run, category));
-            let of_category = open.iter().copied().filter(|f| f.category == category);
             (
                 category.name().to_owned(),
-                is_known.then(|| Counts::from_findings(of_category)),
+                is_known.then(|| count(Some(category))),
             )
         })
         .collect();
-    summary.insert(
-        "total".into(),
-        Some(Counts::from_findings(open.iter().copied())),
-    );
+    summary.insert("total".into(), Some(count(None)));
     let newest_run = history.first().map(|summary| summary.run.ordered_at());
     let newest_scan = scans.first();
     let live = Live::load(store, &project.id, &latest, newest_scan, now)?;
@@ -576,9 +590,9 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
             .map(|r| r.id().into()),
         has_uncommitted_changes: newest_scan.and_then(|scan| scan.has_changes),
         summary,
-        set_aside: findings.len() - open.len(),
+        set_aside,
         counted: latest.iter().map(CountedReport::of).collect(),
-        steps: plan(open.iter().copied(), &context_of(&latest, &scans)),
+        steps: plan(scoped, &context_of(&latest, &scans)),
         coverage: coverage(&latest, newest_scan, &superseded, now, &live),
         saved: saved_checks(store, &project.id, &latest, &live.policy, now)?,
         crosschecks: store.crosschecks(&project.id, &latest)?,

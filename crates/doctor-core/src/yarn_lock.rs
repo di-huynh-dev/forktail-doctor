@@ -255,7 +255,11 @@ impl Entry {
             range.map_or((PackageSource::Other, None), source_of)
         });
         let resolved = self.resolved.iter().map(|place| match source_of(place) {
+            (PackageSource::Url, Some(host)) if host == ARCHIVES => {
+                (PackageSource::Git, Some(host))
+            }
             (PackageSource::Url, _) => (PackageSource::Registry, None),
+            _ if is_mirrored(place) => (PackageSource::Registry, None),
             other => other,
         });
         ranges
@@ -340,7 +344,7 @@ impl Graph<'_> {
     }
 }
 
-fn source_of(range: &str) -> (PackageSource, Option<String>) {
+pub(crate) fn source_of(range: &str) -> (PackageSource, Option<String>) {
     let hosted = [
         ("github:", "github.com"),
         ("gitlab:", "gitlab.com"),
@@ -389,12 +393,18 @@ fn source_of(range: &str) -> (PackageSource, Option<String>) {
     }
 }
 
+fn is_mirrored(place: &str) -> bool {
+    let file = place.split('#').next().unwrap_or_default();
+    file.ends_with(".tgz") && !file.contains(['/', '\\', ':'])
+}
+
+const ARCHIVES: &str = "codeload.github.com";
 const PUBLIC_HOSTS: [&str; 6] = [
     "github.com",
     "gitlab.com",
     "bitbucket.org",
     "gist.github.com",
-    "codeload.github.com",
+    ARCHIVES,
     "registry.npmjs.org",
 ];
 
@@ -809,5 +819,38 @@ mod tests {
             (item.source, item.unsupported),
             (Some(PackageSource::Git), true)
         );
+    }
+
+    #[test]
+    fn the_resolved_line_tells_a_mirrored_archive_from_a_git_archive() {
+        for (name, resolved, source) in [
+            (
+                "@acme/left",
+                "@acme-left-1.0.0.tgz#abc",
+                PackageSource::Registry,
+            ),
+            ("left", "left-1.0.0.tgz#abc", PackageSource::Registry),
+            (
+                "left",
+                "https://npm.example/left/-/left-1.0.0.tgz",
+                PackageSource::Registry,
+            ),
+            (
+                "left",
+                "https://codeload.github.com/acme/left/tar.gz/abc",
+                PackageSource::Git,
+            ),
+            ("left", "../mirror/left-1.0.0.tgz", PackageSource::File),
+            ("left", "git@git.example:acme/left.tgz", PackageSource::Git),
+        ] {
+            let lock =
+                format!("\"{name}@^1.0.0\":\n  version \"1.0.0\"\n  resolved \"{resolved}\"\n");
+            let lock = lock_text(&lock, "{}").unwrap();
+            assert_eq!(
+                lock.inventory().components[0].source,
+                Some(source),
+                "{resolved}"
+            );
+        }
     }
 }

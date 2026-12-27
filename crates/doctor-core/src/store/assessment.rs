@@ -835,4 +835,23 @@ mod tests {
         assert_eq!(desk.rows("assessments") + desk.rows("inventories"), 0);
         assert!(desk.store.assessed_scopes(&project).unwrap().is_empty());
     }
+
+    #[test]
+    fn an_assessment_of_an_earlier_matcher_is_not_current_evidence() {
+        let mut desk = desk();
+        let snapshot = desk.snapshot(&json!([]), at("01T10:00"));
+        let left = inventory(&[("left", Some("1.0.0"))]);
+        let (saved, _) = desk.assess(&left, &snapshot, at("01T11:00")).unwrap();
+        let policy = Policy::named("dependencies").unwrap();
+        let limits = |desk: &Desk| {
+            let run = desk.store.load_run(&desk.project.id, &saved.id).unwrap();
+            crate::saved::limits_of(&run, at("01T12:00"), &policy)
+        };
+        assert_eq!(limits(&desk), []);
+        let sql = "UPDATE runs SET record = replace(record, ?1, 'yarn_classic/osv/2')";
+        assert_eq!(desk.store.connection.execute(sql, [MATCHER]).unwrap(), 1);
+        assert_eq!(limits(&desk), [Reason::CoverageIncomplete]);
+        let (again, is_new) = desk.assess(&left, &snapshot, at("01T12:00")).unwrap();
+        assert_eq!((again.matcher.as_str(), is_new), (MATCHER, false));
+    }
 }

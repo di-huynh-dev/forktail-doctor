@@ -419,11 +419,12 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
     let results = scan.run(&mut desk.store, is_online, &watch)?;
     let record = results.record;
     let decisions = desk.store.current_decisions(&desk.project.id)?;
-    let open: Vec<_> = results
-        .runs
-        .iter()
-        .flat_map(|run| open_findings(run, &decisions, record.scanned_at))
-        .collect();
+    let scoped = |run| {
+        let open = open_findings(run, &decisions, record.scanned_at).into_iter();
+        open.map(|finding| (run.run().scope.as_str(), finding))
+    };
+    let scoped: Vec<_> = results.runs.iter().flat_map(scoped).collect();
+    let open: Vec<_> = scoped.iter().map(|(_, finding)| *finding).collect();
     let reported: usize = results.runs.iter().map(|run| run.findings().len()).sum();
     let summary = SCANNED
         .into_iter()
@@ -441,7 +442,7 @@ pub fn scan(args: &Args) -> Result<Outcome, Failure> {
         has_changes: record.has_changes,
         summary,
         total: Counts::from_findings(open.iter().copied()),
-        steps: plan(open.iter().copied(), &record.context),
+        steps: plan(scoped, &record.context),
         checks: record.checks,
         changes: SCANNED
             .into_iter()

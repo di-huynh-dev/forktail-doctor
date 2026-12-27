@@ -1,6 +1,6 @@
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
 };
 
 use semver::Version;
@@ -64,12 +64,12 @@ pub struct Step {
 type Group<'a> = (StepKind, String, Option<&'a str>, Option<&'a str>);
 
 pub fn plan<'a>(
-    findings: impl IntoIterator<Item = &'a Finding>,
+    findings: impl IntoIterator<Item = (&'a str, &'a Finding)>,
     context: &ProjectContext,
 ) -> Vec<Step> {
     let public_keys: HashSet<_> = context.public_keys.iter().collect();
-    let mut groups: BTreeMap<Group<'_>, Vec<&Finding>> = BTreeMap::new();
-    for finding in findings {
+    let mut groups: BTreeMap<Group<'_>, Vec<(&str, &Finding)>> = BTreeMap::new();
+    for (scope, finding) in findings {
         let text = |value: &'a Option<SafeText>| value.as_ref().map(SafeText::as_str);
         let key = match (finding.category, &finding.component) {
             (Category::Dependencies, Some(component)) => (
@@ -95,7 +95,7 @@ pub fn plan<'a>(
                 None,
             ),
         };
-        groups.entry(key).or_default().push(finding);
+        groups.entry(key).or_default().push((scope, finding));
     }
     let unattributed: Vec<_> = groups
         .keys()
@@ -103,19 +103,28 @@ pub fn plan<'a>(
         .cloned()
         .collect();
     for key in unattributed {
-        let is_same = |other: &&Group<'_>| {
-            (other.0, &other.1, other.2) == (key.0, &key.1, key.2) && other.3.is_some()
-        };
-        let mut known = groups.keys().filter(is_same);
-        let (Some(parent), None) = (known.next().cloned(), known.next()) else {
-            continue;
-        };
-        let findings = groups.remove(&key).unwrap_or_default();
-        groups.entry(parent).or_default().extend(findings);
+        let mut parents: BTreeMap<&str, BTreeSet<Group<'_>>> = BTreeMap::new();
+        let family = (key.0, key.1.clone(), key.2, None)..;
+        let family = groups
+            .range(family)
+            .take_while(|(other, _)| (other.0, &other.1, other.2) == (key.0, &key.1, key.2));
+        for (other, members) in family.filter(|(other, _)| other.3.is_some()) {
+            for (scope, _) in members {
+                parents.entry(scope).or_default().insert(other.clone());
+            }
+        }
+        for (scope, finding) in groups.remove(&key).unwrap_or_default() {
+            let known = parents.get(scope).filter(|known| known.len() == 1);
+            let place = known.and_then(BTreeSet::first).unwrap_or(&key).clone();
+            groups.entry(place).or_default().push((scope, finding));
+        }
     }
     let mut steps: Vec<_> = groups
         .into_iter()
-        .map(|(key, group)| step(key, group, context))
+        .map(|(key, group)| {
+            let findings = group.into_iter().map(|(_, finding)| finding);
+            step(key, findings.collect(), context)
+        })
         .collect();
     steps.sort_by_cached_key(|step| {
         (
@@ -369,9 +378,13 @@ mod tests {
         finding
     }
 
+    fn in_one_scope(findings: &[Finding]) -> impl Iterator<Item = (&str, &Finding)> {
+        findings.iter().map(|finding| ("web", finding))
+    }
+
     fn target(issues: &[Issue<'_>]) -> (Option<String>, usize) {
         let findings: Vec<_> = issues.iter().map(|issue| finding("left", issue)).collect();
-        let steps = plan(&findings, &ProjectContext::default());
+        let steps = plan(in_one_scope(&findings), &ProjectContext::default());
         assert_eq!(steps.len(), 1);
         let version = steps[0].target.as_ref().map(|target| {
             let later_than = target.later_than.as_ref();
@@ -392,7 +405,7 @@ mod tests {
             };
             finding
         };
-        let steps = |findings: &[Finding]| plan(findings, &ProjectContext::default());
+        let steps = |findings: &[Finding]| plan(in_one_scope(findings), &ProjectContext::default());
         let one = steps(&[from(1, None), from(2, Some("app"))]);
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].findings.len(), 2);
@@ -400,6 +413,25 @@ mod tests {
         assert_eq!(one[0].dependency_use, DependencyUse::Runtime);
         let unclear = steps(&[from(1, None), from(2, Some("app")), from(3, Some("tool"))]);
         assert_eq!(unclear.len(), 3);
+    }
+
+    #[test]
+    fn a_parent_of_another_scope_is_never_borrowed() {
+        let mut known = finding("left", &ISSUE);
+        known.brought_in_by = Some(SafeText::new("app"));
+        let unknown = finding("left", &Issue { id: 2, ..ISSUE });
+        let steps = |scope: &'static str| {
+            let findings = [("api", &known), (scope, &unknown)];
+            plan(findings, &ProjectContext::default())
+        };
+        assert_eq!(steps("api").len(), 1);
+        let apart = steps("web");
+        let parents: Vec<_> = apart
+            .iter()
+            .map(|step| step.brought_in_by.as_deref())
+            .collect();
+        assert_eq!(parents, [None, Some("app")]);
+        assert!(apart.iter().all(|step| step.findings.len() == 1));
     }
 
     #[test]
@@ -482,7 +514,7 @@ mod tests {
         };
         for (installed, is_major) in [(Some("1.0.0"), Some(true)), (None, None)] {
             let findings = [finding("left", &ranged(installed))];
-            let step = plan(&findings, &ProjectContext::default()).remove(0);
+            let step = plan(in_one_scope(&findings), &ProjectContext::default()).remove(0);
             let target = step.target.unwrap();
             assert_eq!(target.version.as_deref(), Some("2.0.0"));
             assert_eq!(target.source, TargetSource::OutsideAffectedRange);
@@ -490,7 +522,7 @@ mod tests {
         }
         let findings = [finding("left", &ranged(Some("not-a-version")))];
         assert_eq!(
-            plan(&findings, &ProjectContext::default())[0]
+            plan(in_one_scope(&findings), &ProjectContext::default())[0]
                 .target
                 .as_ref()
                 .unwrap()
@@ -510,7 +542,7 @@ mod tests {
             finding
         };
         let findings = [code("a", "level warning"), code("b", "level error")];
-        let steps = plan(&findings, &ProjectContext::default());
+        let steps = plan(in_one_scope(&findings), &ProjectContext::default());
         let subjects: Vec<_> = steps.iter().map(|step| step.subject.as_str()).collect();
         assert_eq!(subjects, ["b", "a"]);
         assert_eq!(steps[0].kind, StepKind::ReviewResult);
@@ -533,7 +565,7 @@ mod tests {
             ),
         ];
         let subjects = |context: &ProjectContext| -> Vec<_> {
-            let steps = plan(&findings, context).into_iter();
+            let steps = plan(in_one_scope(&findings), context).into_iter();
             steps.map(|step| (step.subject, step.exposed_at)).collect()
         };
         let hidden = |name: &str| (name.to_string(), None);
@@ -573,7 +605,7 @@ mod tests {
             public_keys: vec![findings[0].id.clone()],
             ..ProjectContext::default()
         };
-        let steps = plan(&findings, &context);
+        let steps = plan(in_one_scope(&findings), &context);
         let shown: Vec<_> = steps
             .iter()
             .map(|step| (step.kind, step.findings.as_slice()))
