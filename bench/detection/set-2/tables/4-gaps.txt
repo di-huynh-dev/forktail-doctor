@@ -1,0 +1,344 @@
+case unreadable-01 incomplete
+note The fixed event has a version with two parts, which is not strict SemVer.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s01a C:19011 :: npm jasperil / S i0 f1.5
+want jasperil 1.2.0 UNR gap
+
+case unreadable-02 incomplete
+note The only range has a type that OSV does not define.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s02a :: npm jasperil / T:CALVER i0 f1.5.0
+want jasperil 1.2.0 UNR gap
+
+case unreadable-03 incomplete
+note The version list contains a value with a leading v.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s03a :: npm jasperil / V 1.0.0 v1.2.0
+want jasperil 1.2.0 UNR gap
+
+case unreadable-04 incomplete
+note One record has no ranges and no versions, and the other has both as empty lists.
+root jasperil@^1.0.0 ;; onyxel@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+lock onyxel@^1.0.0 => 1.0.0
+adv G:s04a :: npm jasperil / none
+adv G:s04b :: npm onyxel / empty
+want jasperil 1.2.0 UNR gap
+want onyxel 1.0.0 UNR gap
+
+case unreadable-05 incomplete
+note Only a GIT range is given, which says nothing about npm versions, and the other package is unaffected.
+root jasperil@^1.0.0 ;; onyxel@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+lock onyxel@^1.0.0 => 1.0.0
+adv G:s05a C:19051 :: npm jasperil / G i0 f0123456789abcdef0123456789abcdef01234567
+want jasperil 1.2.0 UNR gap
+want onyxel 1.0.0 NOT
+
+case unreadable-06 incomplete
+note The introduced event is a wildcard, the last affected event has four parts and the limit has one part.
+root jasperil@^1.0.0 ;; onyxel@^1.0.0 ;; berylan@^1.0.0
+lock berylan@^1.0.0 => 1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+lock onyxel@^1.0.0 => 1.0.0
+adv G:s06a :: npm jasperil / S i1.x f2.0.0
+adv G:s06b :: npm onyxel / S i0 l2.0.0.1
+adv G:s06c :: npm berylan / E i0 x2
+want jasperil 1.2.0 UNR gap
+want onyxel 1.0.0 UNR gap
+want berylan 1.0.0 UNR gap
+
+case unreadable-07 incomplete
+note A readable range that does not match cannot make up for an unreadable range in the same entry.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s07a :: npm jasperil / S i3.0.0 f3.1.0 / S i1.0.0 f1.05.0
+want jasperil 1.2.0 UNR gap
+
+case unreadable-08 benign
+note The unreadable record is about a package that is not installed.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s08a :: npm jasperil-extra / S i0 fnext
+adv G:s08b :: npm jasperil / S i1.2.1
+want jasperil 1.2.0 NOT
+
+case unreadable-09 incomplete
+note One of two entries for the same name has only a GIT range, and the other does not match.
+root jasperil@^1.0.0
+lock jasperil@^1.0.0 => 1.2.0
+adv G:s09a :: npm jasperil / S i0 f1.2.0 :: npm jasperil / G i0
+want jasperil 1.2.0 UNR gap
+
+case mixedreadable-01 incomplete
+note A readable record matches, and a second unreadable record for the name leaves a gap.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.0
+adv G:t01a C:20011 :: npm opalenko / S i0 f1.2.1
+adv G:t01b C:20012 :: npm opalenko / S i0 f1.9
+want opalenko 1.2.0 AFF gap C:20011,G:t01a
+
+case mixedreadable-02 incomplete
+note The readable record does not match, so the unreadable one decides.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.1
+adv G:t02a :: npm opalenko / S i0 f1.2.1
+adv G:t02b :: npm opalenko / none
+want opalenko 1.2.1 UNR gap
+
+case mixedreadable-03 incomplete
+note The unreadable record shares an alias with the matching one but does not enter its group.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.0
+adv G:t03a C:20031 :: npm opalenko / S i1.0.0 l1.2.0
+adv G:t03b C:20031 C:20032 :: npm opalenko / T:RPM i0
+want opalenko 1.2.0 AFF gap C:20031,G:t03a
+
+case mixedreadable-04 incomplete
+note One version matches the readable record and the other does not, and the unreadable record leaves a gap for both.
+root opalenko@^2.0.0 ;; marlstone-x@^1.0.0
+lock marlstone-x@^1.0.0 => 1.0.0 -> opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.0
+lock opalenko@^2.0.0 => 2.0.0
+adv G:t04a :: npm opalenko / S i1.0.0 f2.0.0
+adv G:t04b :: npm opalenko / V 2.x
+want opalenko 1.2.0 AFF gap G:t04a
+want opalenko 2.0.0 UNR gap
+want marlstone-x 1.0.0 NOT
+
+case mixedreadable-05 positive
+note The unreadable record was withdrawn in the past, so the match is complete.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.0
+adv G:t05a C:20051 :: npm opalenko / S i0 f1.2.1
+adv G:t05b C:20052 wd=2025-05-05T05:05:05Z :: npm opalenko / S i0 f1.9
+want opalenko 1.2.0 AFF C:20051,G:t05a
+
+case mixedreadable-06 benign
+note The readable record does not match, and the unreadable data belongs to other ecosystems and other names.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.1
+adv G:t06a :: npm opalenko / S i0 f1.2.1 :: PyPI opalenko / T:PEP440 i0
+adv G:t06b :: npm opalenko-cli / G i0
+want opalenko 1.2.1 NOT
+
+case mixedreadable-07 incomplete
+note Two unlinked records match and form two groups, and a third record is unreadable.
+root opalenko@^1.0.0
+lock opalenko@^1.0.0 => 1.2.0
+adv G:t07a C:20071 :: npm opalenko / S i0 f1.3.0
+adv G:t07b C:20072 :: npm opalenko / V 1.2.0
+adv G:t07c :: npm opalenko / V 01.2.0
+want opalenko 1.2.0 AFF gap C:20071,G:t07a C:20072,G:t07b
+
+case gitsource-01 incomplete
+note A git+https address is a git source, and no record can clear it.
+root rookwell@git+https://git.example.invalid/castle/rookwell.git#v1.0.0
+lock rookwell@git+https://git.example.invalid/castle/rookwell.git#v1.0.0 => 1.0.0 @@ git+https://git.example.invalid/castle/rookwell.git#1212121212121212121212121212121212121212
+want rookwell 1.0.0 UNR src=git gap
+
+case gitsource-02 incomplete
+note An address of the form git@host is a git source, and a matching record does not make it affected.
+root rookwell@git@git.example.invalid:castle/rookwell.git
+lock rookwell@git@git.example.invalid:castle/rookwell.git => 1.0.0 @@ git@git.example.invalid:castle/rookwell.git#2323232323232323232323232323232323232323
+adv G:u02a :: npm rookwell / S i0 f2.0.0
+want rookwell 1.0.0 UNR src=git gap
+
+case gitsource-03 incomplete
+note The github prefix and the bare user/repo form are both git sources.
+root rookwell@github:castle-keepers/rookwell ;; bishopric@castle-keepers/bishopric#v2 ;; pawnly@^1.0.0
+lock bishopric@castle-keepers/bishopric#v2 => 2.0.0 @@ https://codeload.github.com/castle-keepers/bishopric/tar.gz/3434343434343434343434343434343434343434
+lock pawnly@^1.0.0 => 1.0.0
+lock rookwell@github:castle-keepers/rookwell => 1.0.0 @@ https://codeload.github.com/castle-keepers/rookwell/tar.gz/4545454545454545454545454545454545454545
+adv G:u03a :: npm pawnly / S i0 f1.0.1
+want rookwell 1.0.0 UNR src=git gap
+want bishopric 2.0.0 UNR src=git gap
+want pawnly 1.0.0 AFF G:u03a
+
+case gitsource-04 incomplete
+note An https address whose path ends in .git is git, also with a branch behind the hash sign.
+root rookwell@https://git.example.invalid/castle/rookwell.git ;; bishopric@https://git.example.invalid/castle/bishopric.git#stable
+lock bishopric@https://git.example.invalid/castle/bishopric.git#stable => 2.0.0 @@ https://git.example.invalid/castle/bishopric.git#5656565656565656565656565656565656565656
+lock rookwell@https://git.example.invalid/castle/rookwell.git => 1.0.0 @@ https://git.example.invalid/castle/rookwell.git#6767676767676767676767676767676767676767
+want rookwell 1.0.0 UNR src=git gap
+want bishopric 2.0.0 UNR src=git gap
+
+case gitsource-05 incomplete
+note Two git entries with one name and version stay two components.
+root rookwell@git://git.example.invalid/castle/rookwell.git#v1 ;; pawnly@^1.0.0
+lock pawnly@^1.0.0 => 1.0.0 -> rookwell@git://git.example.invalid/castle/rookwell.git#dev
+lock rookwell@git://git.example.invalid/castle/rookwell.git#dev => 1.0.0 @@ git://git.example.invalid/castle/rookwell.git#7878787878787878787878787878787878787878
+lock rookwell@git://git.example.invalid/castle/rookwell.git#v1 => 1.0.0 @@ git://git.example.invalid/castle/rookwell.git#8989898989898989898989898989898989898989
+want rookwell 1.0.0 UNR src=git gap
+want rookwell 1.0.0 UNR src=git gap
+want pawnly 1.0.0 NOT
+
+case localsource-01 incomplete
+note A file directory and a file tarball are both file sources.
+root nookery@file:./libs/nookery ;; hutchet@file:vendor/hutchet-1.1.0.tgz
+lock hutchet@file:vendor/hutchet-1.1.0.tgz => 1.1.0 @@ file:vendor/hutchet-1.1.0.tgz#9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a
+lock nookery@file:./libs/nookery => 1.0.0 @@ none
+adv G:v01a :: npm hutchet / S i1.1.1
+want nookery 1.0.0 UNR src=file gap
+want hutchet 1.1.0 UNR src=file gap
+
+case localsource-02 incomplete
+note A bare relative path is a file source, with one or with two dots.
+root nookery@./libs/nookery ;; hutchet@../shared/hutchet
+lock hutchet@../shared/hutchet => 1.1.0 @@ none
+lock nookery@./libs/nookery => 1.0.0 @@ none
+want nookery 1.0.0 UNR src=file gap
+want hutchet 1.1.0 UNR src=file gap
+
+case localsource-03 incomplete
+note A linked package is a link source and stays unresolved although a record covers 0.0.0.
+root nookery@link:./libs/nookery
+lock nookery@link:./libs/nookery => 0.0.0 @@ none
+adv G:v03a C:22031 :: npm nookery / S i0
+want nookery 0.0.0 UNR src=link gap
+
+case localsource-04 incomplete
+note Tarball addresses over https and http are url sources.
+root nookery@https://files.example.invalid/nookery/-/nookery-1.0.0.tgz ;; hutchet@http://files.example.invalid/hutchet.tar.gz
+lock hutchet@http://files.example.invalid/hutchet.tar.gz => 1.1.0 @@ http://files.example.invalid/hutchet.tar.gz#abababababababababababababababababababab
+lock nookery@https://files.example.invalid/nookery/-/nookery-1.0.0.tgz => 1.0.0 @@ https://files.example.invalid/nookery/-/nookery-1.0.0.tgz#bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc
+adv G:v04a :: npm nookery / S i0 f1.0.0
+want nookery 1.0.0 UNR src=url gap
+want hutchet 1.1.0 UNR src=url gap
+
+case localsource-05 incomplete
+note The path has .git in the middle or only in the query, so it does not end in .git and is a url.
+root nookery@https://git.example.invalid/den/nookery.git/archive/v1.tgz ;; hutchet@https://files.example.invalid/hutchet.tgz?from=hutchet.git
+lock hutchet@https://files.example.invalid/hutchet.tgz?from=hutchet.git => 1.1.0 @@ https://files.example.invalid/hutchet.tgz?from=hutchet.git#cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
+lock nookery@https://git.example.invalid/den/nookery.git/archive/v1.tgz => 1.0.0 @@ https://git.example.invalid/den/nookery.git/archive/v1.tgz#dededededededededededededededededededede
+want nookery 1.0.0 UNR src=url gap
+want hutchet 1.1.0 UNR src=url gap
+
+case samename-01 incomplete
+note The registry copy is affected, and the file copy with the same version is its own unresolved component.
+root twindle@^1.0.0 ;; pairwick@^1.0.0
+lock pairwick@^1.0.0 => 1.0.0 -> twindle@file:./vendor/twindle
+lock twindle@^1.0.0 => 1.0.0
+lock twindle@file:./vendor/twindle => 1.0.0 @@ none
+adv G:w01a C:23011 :: npm twindle / S i0 f1.0.1
+want twindle 1.0.0 AFF C:23011,G:w01a
+want twindle 1.0.0 UNR src=file gap
+want pairwick 1.0.0 NOT
+
+case samename-02 incomplete
+note The registry copy is not affected, and the git copy with the same version stays unresolved.
+root twindle@git+https://git.example.invalid/pair/twindle.git ;; pairwick@^1.0.0
+lock pairwick@^1.0.0 => 1.0.0 -> twindle@^1.0.0
+lock twindle@^1.0.0 => 1.0.0
+lock twindle@git+https://git.example.invalid/pair/twindle.git => 1.0.0 @@ git+https://git.example.invalid/pair/twindle.git#efefefefefefefefefefefefefefefefefefefef
+adv G:w02a :: npm twindle / S i1.0.1
+want twindle 1.0.0 NOT
+want twindle 1.0.0 UNR src=git gap
+want pairwick 1.0.0 NOT
+
+case samename-03 incomplete
+note The copy from a tarball address equals the affected registry copy but is judged apart.
+root twindle@https://files.example.invalid/twindle-1.0.0.tgz ;; pairwick@^1.0.0
+lock pairwick@^1.0.0 => 1.0.0 -> twindle@1.0.0
+lock twindle@1.0.0 => 1.0.0
+lock twindle@https://files.example.invalid/twindle-1.0.0.tgz => 1.0.0 @@ https://files.example.invalid/twindle-1.0.0.tgz#f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0
+adv G:w03a :: npm twindle / V 1.0.0
+want twindle 1.0.0 AFF G:w03a
+want twindle 1.0.0 UNR src=url gap
+want pairwick 1.0.0 NOT
+
+case samename-04 incomplete
+note An alias and a direct entry merge into one registry component, but the linked copy does not.
+root twindle@link:../twindle ;; twindle-npm@npm:twindle@^1.0.0 ;; pairwick@^1.0.0
+lock pairwick@^1.0.0 => 1.0.0 -> twindle@^1.0.0
+lock twindle-npm@npm:twindle@^1.0.0 => 1.0.0
+lock twindle@^1.0.0 => 1.0.0
+lock twindle@link:../twindle => 1.0.0 @@ none
+adv G:w04a C:23041 :: npm twindle / S i1.0.0 l1.0.0
+want twindle 1.0.0 AFF C:23041,G:w04a
+want twindle 1.0.0 UNR src=link gap
+want pairwick 1.0.0 NOT
+
+case rawversion-01 incomplete
+note A version with two parts is not strict SemVer, and the raw text is kept.
+root cobbler-x@^1.0.0
+lock cobbler-x@^1.0.0 => 1.2
+adv G:x01a :: npm cobbler-x / S i0 f1.0.0
+want cobbler-x null UNR raw=1.2 gap
+
+case rawversion-02 incomplete
+note A leading zero in the minor number is not strict SemVer.
+root cobbler-x@^1.0.0
+lock cobbler-x@^1.0.0 => 1.02.3
+adv G:x02a :: npm cobbler-x / S i0
+want cobbler-x null UNR raw=1.02.3 gap
+
+case rawversion-03 incomplete
+note A leading v, four parts and a tag name are not strict SemVer.
+root cobbler-x@^1.0.0 ;; saddler-x@^1.0.0 ;; tanner-x@latest
+lock cobbler-x@^1.0.0 => v1.0.0
+lock saddler-x@^1.0.0 => 1.0.0.0
+lock tanner-x@latest => latest
+adv G:x03a :: npm cobbler-x / V 1.0.0
+want cobbler-x null UNR raw=v1.0.0 gap
+want saddler-x null UNR raw=1.0.0.0 gap
+want tanner-x null UNR raw=latest gap
+
+case rawversion-04 incomplete
+note An entry without a version line has no version and no raw text.
+root cobbler-x@^1.0.0 ;; saddler-x@^1.0.0
+lock cobbler-x@^1.0.0 => - @@ https://registry.yarnpkg.com/cobbler-x/-/cobbler-x-1.0.0.tgz#0101010101010101010101010101010101010101
+lock saddler-x@^1.0.0 => 1.0.0
+want cobbler-x null UNR raw=- gap
+want saddler-x 1.0.0 NOT
+
+case rawversion-05 incomplete
+note A numeric prerelease identifier with a leading zero and an underscore are not allowed in strict SemVer.
+root cobbler-x@^1.2.3-0 ;; saddler-x@^1.2.3-0
+lock cobbler-x@^1.2.3-0 => 1.2.3-01
+lock saddler-x@^1.2.3-0 => 1.2.3-rc_1
+adv G:x05a :: npm cobbler-x / S i0 f1.2.3
+want cobbler-x null UNR raw=1.2.3-01 gap
+want saddler-x null UNR raw=1.2.3-rc_1 gap
+
+case rawversion-06 benign
+note A leading zero is allowed in a textual prerelease identifier and in build metadata.
+root cobbler-x@1.2.3-0a ;; saddler-x@^1.2.3
+lock cobbler-x@1.2.3-0a => 1.2.3-0a
+lock saddler-x@^1.2.3 => 1.2.3+007
+adv G:x06a :: npm cobbler-x / S i1.2.3
+adv G:x06b :: npm saddler-x / S i0 f1.2.3
+want cobbler-x 1.2.3-0a NOT
+want saddler-x 1.2.3+007 NOT
+
+case rawversion-07 positive
+note A prerelease that is a single hyphen is strict SemVer and sorts below the release.
+root cobbler-x@1.0.0-- ;; saddler-x@0.0.0-20270101120000
+lock cobbler-x@1.0.0-- => 1.0.0--
+lock saddler-x@0.0.0-20270101120000 => 0.0.0-20270101120000
+adv G:x07a :: npm cobbler-x / S i0 f1.0.0
+adv G:x07b :: npm saddler-x / S i0.0.0-20260101000000 f0.0.0-20270101120001
+want cobbler-x 1.0.0-- AFF G:x07a
+want saddler-x 0.0.0-20270101120000 AFF G:x07b
+
+case rawversion-08 incomplete
+note A git package with a version that is not strict SemVer has no version but keeps the raw text.
+root cobbler-x@git+https://git.example.invalid/craft/cobbler-x.git ;; saddler-x@file:./saddler-x
+lock cobbler-x@git+https://git.example.invalid/craft/cobbler-x.git => v2.0.0 @@ git+https://git.example.invalid/craft/cobbler-x.git#0202020202020202020202020202020202020202
+lock saddler-x@file:./saddler-x => - @@ none
+want cobbler-x null UNR src=git raw=v2.0.0 gap
+want saddler-x null UNR src=file raw=- gap
+
+case rawversion-09 incomplete
+note One of two entries for a package has an invalid version, and the valid one is still judged.
+root cobbler-x@^1.0.0 ;; saddler-x@^1.0.0
+lock cobbler-x@^1.0.0 => 1.0.0
+lock cobbler-x@^2.0.0 => 2.0
+lock saddler-x@^1.0.0 => 1.0.0 -> cobbler-x@^2.0.0
+adv G:x09a C:24091 :: npm cobbler-x / S i0 f3.0.0
+want cobbler-x 1.0.0 AFF C:24091,G:x09a
+want cobbler-x null UNR raw=2.0 gap
+want saddler-x 1.0.0 NOT

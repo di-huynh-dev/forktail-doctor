@@ -1,0 +1,392 @@
+case merged-01 positive
+note Two patterns share one entry, which is one component.
+root corvath@^1.2.0 ;; elmstep@^1.0.0
+lock corvath@^1.0.0 ;; corvath@^1.2.0 => 1.2.8
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@^1.0.0
+adv G:m01a C:13011 :: npm corvath / S i1.2.0 f1.2.9
+want corvath 1.2.8 AFF C:13011,G:m01a
+want elmstep 1.0.0 NOT
+
+case merged-02 benign
+note Patterns with spaces and alternatives resolve to one version, which is past the fix.
+root corvath@^1.0.0 || ^2.0.0 ;; elmstep@^1.0.0
+lock corvath@>=1.1.0 <3.0.0 ;; corvath@^1.0.0 || ^2.0.0 => 2.3.0
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@>=1.1.0 <3.0.0
+adv G:m02a :: npm corvath / S i0 f2.3.0
+want corvath 2.3.0 NOT
+want elmstep 1.0.0 NOT
+
+case merged-03 positive
+note Exact, wildcard, tag and star patterns all share one affected version.
+root corvath@latest ;; elmstep@^1.0.0 ;; fipple@1.x
+lock corvath@* ;; corvath@1.2.8 ;; corvath@1.2.x ;; corvath@latest => 1.2.8
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@1.2.8 ;; corvath-peer@^1.0.0
+lock corvath-peer@^1.0.0 => 1.1.0 -> corvath@*
+lock fipple@1.x => 1.6.0 -> corvath@1.2.x
+adv G:m03a :: npm corvath / S i0 l1.2.8
+want corvath 1.2.8 AFF G:m03a
+want elmstep 1.0.0 NOT
+want corvath-peer 1.1.0 NOT
+want fipple 1.6.0 NOT
+
+case merged-04 positive
+note Two entries with merged patterns are two versions, and only the older entry is affected.
+root corvath@^2.0.0 ;; elmstep@^1.0.0 ;; fipple@^1.0.0
+lock corvath@^1.0.0 ;; corvath@~1.2.0 => 1.2.8
+lock corvath@^2.0.0 ;; corvath@^2.1.0 => 2.1.1
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@^1.0.0 ;; gladwyn@^1.0.0
+lock fipple@^1.0.0 => 1.6.0 -> corvath@~1.2.0
+lock gladwyn@^1.0.0 => 1.0.0 -> corvath@^2.1.0
+adv G:m04a :: npm corvath / S i1.0.0 f2.0.0
+want corvath 1.2.8 AFF G:m04a
+want corvath 2.1.1 NOT
+want elmstep 1.0.0 NOT
+want fipple 1.6.0 NOT
+want gladwyn 1.0.0 NOT
+
+case merged-05 benign
+note A hyphen range and a caret range share one entry below the introduced version.
+root corvath@1.0.0 - 1.9.9 ;; elmstep@^1.0.0
+lock corvath@1.0.0 - 1.9.9 ;; corvath@^1.5.0 => 1.9.9
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@^1.5.0
+adv G:m05a :: npm corvath / S i2.0.0 f2.0.5
+want corvath 1.9.9 NOT
+want elmstep 1.0.0 NOT
+
+case nested-01 positive
+note Only a package three levels below the project is affected.
+root ambrel@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> birchet@^1.0.0
+lock birchet@^1.0.0 => 1.1.0 -> cindrel@^1.0.0
+lock cindrel@^1.0.0 => 1.2.0 -> dovrin@^0.1.0
+lock dovrin@^0.1.0 => 0.1.4
+adv G:n01a C:14011 :: npm dovrin / S i0 f0.1.5
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 NOT
+want cindrel 1.2.0 NOT
+want dovrin 0.1.4 AFF C:14011,G:n01a
+
+case nested-02 benign
+note The declared ranges allow affected versions, but the installed versions are the fixed ones.
+root ambrel@^1.0.0 ;; dovrin@^0.1.0
+lock ambrel@^1.0.0 => 1.0.0 -> dovrin@^0.1.2
+lock dovrin@^0.1.0 ;; dovrin@^0.1.2 => 0.1.5
+adv G:n02a :: npm dovrin / S i0 f0.1.5
+want ambrel 1.0.0 NOT
+want dovrin 0.1.5 NOT
+
+case nested-03 positive
+note A nested optional dependency counts like any other.
+root ambrel@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> birchet@^1.0.0 ;; ?cindrel@^1.0.0
+lock birchet@^1.0.0 => 1.1.0
+lock cindrel@^1.0.0 => 1.2.0
+adv G:n03a :: npm cindrel / S i1.2.0 l1.2.0
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 NOT
+want cindrel 1.2.0 AFF G:n03a
+
+case nested-04 benign
+note Two packages depend on each other and both are outside the ranges.
+root ambrel@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> birchet@^1.0.0
+lock birchet@^1.0.0 => 1.1.0 -> ambrel@^1.0.0
+adv G:n04a :: npm birchet / S i0 f1.1.0
+adv G:n04b :: npm ambrel / S i1.0.1
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 NOT
+
+case nested-05 positive
+note A development dependency brings in an affected package that two parents share.
+root ambrel@^1.0.0
+dev birchet@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> dovrin@^0.1.0
+lock birchet@^1.0.0 => 1.1.0 -> dovrin@^0.1.0 ;; cindrel@^1.0.0
+lock cindrel@^1.0.0 => 1.2.0
+lock dovrin@^0.1.0 => 0.1.4
+adv G:n05a :: npm dovrin / S i0.1.0 f0.1.5
+adv G:n05b :: npm cindrel / E i1.0.0 f1.3.0
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 NOT
+want cindrel 1.2.0 AFF G:n05b
+want dovrin 0.1.4 AFF G:n05a
+
+case nested-06 incomplete
+note A registry package brings in a git dependency, which npm records do not describe.
+root ambrel@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> birchet@git+https://git.example.invalid/forest/birchet.git
+lock birchet@git+https://git.example.invalid/forest/birchet.git => 1.1.0 @@ git+https://git.example.invalid/forest/birchet.git#1111222233334444555566667777888899990000 -> cindrel@^1.0.0
+lock cindrel@^1.0.0 => 1.2.0
+adv G:n06a :: npm cindrel / S i0 f1.2.0
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 UNR src=git gap
+want cindrel 1.2.0 NOT
+
+case quoting-01 positive
+note Quotes around a key that does not need them do not change the name.
+root helvick@^1.0.0
+lock "helvick@^1.0.0" => 1.0.0
+adv G:o01a C:15011 :: npm helvick / S i0 f1.0.1
+want helvick 1.0.0 AFF C:15011,G:o01a
+
+case quoting-02 benign
+note Names that start with true, false or a digit are quoted in keys and in dependency lines.
+root truefern@^1.0.0 ;; falsetto-mill@^2.0.0
+lock 9lives-orb@^1.0.0 => 1.0.5
+lock falsetto-mill@^2.0.0 => 2.0.0 -> 9lives-orb@^1.0.0
+lock truefern@^1.0.0 => 1.0.0 -> falsetto-mill@^2.0.0
+adv G:o02a :: npm 9lives-orb / S i0 f1.0.5
+adv G:o02b :: npm fern / S i0
+adv G:o02c :: npm lives-orb / S i0
+want truefern 1.0.0 NOT
+want falsetto-mill 2.0.0 NOT
+want 9lives-orb 1.0.5 NOT
+
+case quoting-03 positive
+note A quoted name that starts with a digit is matched with that digit.
+root 9lives-orb@^1.0.0 ;; truefern@^1.0.0
+lock 9lives-orb@^1.0.0 => 1.0.4
+lock truefern@^1.0.0 => 1.0.0 -> @helv/wick@^3.0.0
+lock @helv/wick@^3.0.0 => 3.0.1
+adv G:o03a :: npm 9lives-orb / S i0 f1.0.5
+adv G:o03b C:15031 :: npm @helv/wick / S i3.0.0 l3.0.1
+want 9lives-orb 1.0.4 AFF G:o03a
+want truefern 1.0.0 NOT
+want @helv/wick 3.0.1 AFF C:15031,G:o03b
+
+case quoting-04 benign
+note A quoted key with spaces, comparison signs and alternatives is one pattern of one package.
+root helvick@>=1.0.0 <1.5.0 || >=2.0.0 <2.5.0
+lock helvick@>=1.0.0 <1.5.0 || >=2.0.0 <2.5.0 => 2.4.9
+adv G:o04a :: npm helvick / S i1.0.0 f1.5.0 / S i2.5.0
+want helvick 2.4.9 NOT
+
+case quoting-05 positive
+note One key line mixes a quoted and an unquoted pattern of the same package.
+root helvick@^1.0.0 ;; truefern@^1.0.0
+lock "helvick@^1.0.0" ;; helvick@~1.0.0 => 1.0.0
+lock truefern@^1.0.0 => 1.0.0 -> helvick@~1.0.0
+adv G:o05a :: npm helvick / V 1.0.0
+want helvick 1.0.0 AFF G:o05a
+want truefern 1.0.0 NOT
+
+case bigproject-01 positive
+note Nine packages with two versions of one name, a foreign ecosystem, a withdrawn record and a shared alias.
+root cargo-nimble@^2.0.0 ;; @ostrel/router@^5.1.0 ;; blenk@^1.0.0
+dev frostig-cli@~3.2.0
+lock @ostrel/history@^5.0.0 => 5.0.2 -> grubble@^0.4.0
+lock @ostrel/router@^5.1.0 => 5.3.0 -> @ostrel/history@^5.0.0 ;; fennip@^1.4.0
+lock blenk@1.0.0 ;; blenk@^1.0.0 => 1.0.0
+lock cargo-nimble@^2.0.0 => 2.4.1 -> fennip@^1.1.0 ;; grubble@~0.3.0
+lock fennip@^1.1.0 ;; fennip@^1.4.0 => 1.6.2
+lock frostig-cli@~3.2.0 => 3.2.7 -> blenk@1.0.0 ;; skarn@^8.0.0
+lock grubble@^0.4.0 => 0.4.1
+lock grubble@~0.3.0 => 0.3.9
+lock skarn@^8.0.0 => 8.1.0
+adv G:y01a :: npm grubble / S i0 f0.3.10 / S i0.4.0 f0.4.1
+adv G:y01b :: PyPI fennip / E i0
+adv G:y01c C:25011 :: npm skarn / S i8.0.0 l8.1.0
+adv G:y01d C:25011 :: npm skarn / S i0 l8.0.9
+adv G:y01e wd=2025-02-02T02:02:02Z :: npm @ostrel/router / S i5.0.0
+adv G:y01f :: npm blenk / V 1.0.0-rc.1 1.0.1
+want @ostrel/history 5.0.2 NOT
+want @ostrel/router 5.3.0 NOT
+want blenk 1.0.0 NOT
+want cargo-nimble 2.4.1 NOT
+want fennip 1.6.2 NOT
+want frostig-cli 3.2.7 NOT
+want grubble 0.4.1 NOT
+want grubble 0.3.9 AFF G:y01a
+want skarn 8.1.0 AFF C:25011,G:y01c
+
+case bigproject-02 positive
+note Twelve packages with aliases, scoped names and a prerelease, and four of them are affected.
+root shorefront@^4.0.0 ;; legacy-shore@npm:shorefront@^3.0.0 ;; @tidal/kit@next ;; pebblet@^1.0.0
+dev driftnet@^0.8.0
+opt saltern@^2.0.0
+lock @tidal/kit@next => 7.0.0-next.12 -> @tidal/log@7.0.0-next.12 ;; pebblet@^1.2.0
+lock @tidal/log@7.0.0-next.12 => 7.0.0-next.12
+lock buoyant@^1.0.0 => 1.0.30
+lock buoyant@^2.0.0 => 2.0.0
+lock driftnet@^0.8.0 => 0.8.8 -> kelpie@^6.0.0 ;; buoyant@^1.0.0
+lock kelpie@^6.0.0 => 6.6.6 -> seamark@^1.0.0
+lock legacy-shore@npm:shorefront@^3.0.0 => 3.9.0 -> buoyant@^2.0.0
+lock pebblet@^1.0.0 ;; pebblet@^1.2.0 => 1.2.0
+lock saltern@^2.0.0 => 2.1.0
+lock seamark@^1.0.0 => 1.0.1
+lock shorefront@^4.0.0 => 4.0.2 -> buoyant@^2.0.0 ;; wharfie@^1.0.0
+lock wharfie@^1.0.0 => 1.5.0
+adv G:y02a C:25021 :: npm shorefront / S i0 f3.9.1 / S i4.0.0 f4.0.2
+adv G:y02b :: npm legacy-shore / S i0
+adv G:y02c C:25022 :: npm @tidal/kit / S i7.0.0-next.2 f7.0.0-next.13 :: npm @tidal/log / S i7.0.0-next.2 f7.0.0-next.3
+adv G:y02d C:25022 C:25023 :: npm @tidal/kit / S i6.0.0 f7.0.0
+adv G:y02e :: npm buoyant / S i1.0.4 f1.0.31 / S i2.0.1 f2.0.5
+adv G:y02f :: npm saltern / S i2.0.0 x2.1.0
+adv G:y02g :: npm wharfie / V 1.5.0
+want @tidal/kit 7.0.0-next.12 AFF C:25022,C:25023,G:y02c,G:y02d
+want @tidal/log 7.0.0-next.12 NOT
+want buoyant 1.0.30 AFF G:y02e
+want buoyant 2.0.0 NOT
+want driftnet 0.8.8 NOT
+want kelpie 6.6.6 NOT
+want shorefront 3.9.0 AFF C:25021,G:y02a
+want shorefront 4.0.2 NOT
+want pebblet 1.2.0 NOT
+want saltern 2.1.0 NOT
+want seamark 1.0.1 NOT
+want wharfie 1.5.0 AFF G:y02g
+
+case bigproject-03 benign
+note Eleven packages have many near misses, but no record matches and none is unreadable for an installed package.
+root emberly@^2.0.0 ;; cindermost@^1.0.0 ;; @pyre/flint@^0.5.0 ;; ashlar@npm:ashlar-ng@^3.0.0
+dev sootling@^1.0.0-rc.1
+lock @pyre/flint@^0.5.0 => 0.5.9 -> tinderby@^1.0.0
+lock @pyre/spark@^0.5.0 => 0.5.0
+lock ashlar@npm:ashlar-ng@^3.0.0 => 3.3.3
+lock cindermost@^1.0.0 => 1.10.2 -> tinderby@~1.4.0 ;; glowra@^2.0.0
+lock emberly@^2.0.0 => 2.0.0 -> @pyre/spark@^0.5.0 ;; hearthen@^5.0.0
+lock glowra@^2.0.0 => 2.2.2
+lock hearthen@^5.0.0 => 5.1.0 -> hearthen-utils@^5.0.0
+lock hearthen-utils@^5.0.0 => 5.1.0
+lock sootling@^1.0.0-rc.1 => 1.0.0-rc.9.fix -> wickham@1.0.0
+lock tinderby@^1.0.0 ;; tinderby@~1.4.0 => 1.4.4
+lock wickham@1.0.0 => 1.0.0
+adv G:y03a :: npm emberly / S i1.0.0 f2.0.0
+adv G:y03b :: npm cindermost / S i0 f1.9.9
+adv G:y03c :: npm flint / S i0
+adv G:y03d :: npm ashlar / S i0
+adv G:y03e :: npm glowra / S i2.0.0 l2.2.1 i2.2.3 f2.2.4
+adv G:y03f :: npm hearthen / S i5.1.1 :: npm hearthen-utils / S i0 x5.1.0 :: npm hearthen-core / none
+adv G:y03g wd=2020-10-10T10:10:10Z :: npm tinderby / S i0
+adv G:y03h :: Go wickham / S i0
+want @pyre/flint 0.5.9 NOT
+want @pyre/spark 0.5.0 NOT
+want ashlar-ng 3.3.3 NOT
+want cindermost 1.10.2 NOT
+want emberly 2.0.0 NOT
+want glowra 2.2.2 NOT
+want hearthen 5.1.0 NOT
+want hearthen-utils 5.1.0 NOT
+want sootling 1.0.0-rc.9.fix NOT
+want tinderby 1.4.4 NOT
+want wickham 1.0.0 NOT
+
+case bigproject-04 benign
+note Eight packages have two versions of one name on both sides of the affected interval.
+root mossgate@^1.0.0 ;; fernhollow@^6.0.0 ;; @bog/peat@^1.0.0
+lock @bog/peat@^1.0.0 => 1.0.0 -> lichenly@^1.0.0 ;; bracken-map@^2.0.0
+lock bracken-map@^2.0.0 => 2.0.0 -> mossgate@^1.0.0
+lock fernhollow@^6.0.0 => 6.0.0 -> lichenly@^3.0.0 ;; sedgewick@*
+lock lichenly@^1.0.0 => 1.99.99
+lock lichenly@^3.0.0 => 3.0.0
+lock mossgate@^1.0.0 => 1.0.1 -> rushlight@^1.0.0-beta.3
+lock rushlight@^1.0.0-beta.3 => 1.0.0-beta.10
+lock sedgewick@* => 0.0.1
+adv G:y04a C:25041 :: npm lichenly / S f3.0.0 i2.0.0-0
+adv G:y04b :: npm rushlight / S i0 f1.0.0-beta.4 / S i1.0.0
+adv G:y04c :: npm sedgewick / V 0.0.10 0.1.0
+adv G:y04d :: npm mossgate / E i0 l1.0.0
+adv G:y04e :: npm peat / S i0
+want @bog/peat 1.0.0 NOT
+want bracken-map 2.0.0 NOT
+want fernhollow 6.0.0 NOT
+want lichenly 1.99.99 NOT
+want lichenly 3.0.0 NOT
+want mossgate 1.0.1 NOT
+want rushlight 1.0.0-beta.10 NOT
+want sedgewick 0.0.1 NOT
+
+case bigproject-05 incomplete
+note Ten components from five sources, with one affected registry package and four that npm records cannot describe.
+root plinthe@^3.0.0 ;; corbel@file:./packages/corbel ;; lintelle@link:../lintelle ;; archway@https://files.example.invalid/archway-2.0.0.tgz ;; voussoir@^1.0.0
+dev keystoner@mason-guild/keystoner
+lock archway@https://files.example.invalid/archway-2.0.0.tgz => 2.0.0 @@ https://files.example.invalid/archway-2.0.0.tgz#aa11bb22cc33dd44ee55ff66007788990a1b2c3d -> voussoir@^1.0.0
+lock archway@^2.0.0 => 2.0.0
+lock corbel@file:./packages/corbel => 0.1.0 @@ none -> spandrel@^4.0.0
+lock keystoner@mason-guild/keystoner => 1.0.0 @@ https://codeload.github.com/mason-guild/keystoner/tar.gz/bb11bb22cc33dd44ee55ff66007788990a1b2c3d
+lock lintelle@link:../lintelle => 0.0.0 @@ none
+lock pilastre@^1.0.0 => 1.7.0
+lock plinthe@^3.0.0 => 3.3.0 -> archway@^2.0.0 ;; pilastre@^1.0.0
+lock spandrel@^4.0.0 => 4.0.0 -> tracery@^1.0.0
+lock tracery@^1.0.0 => 1.0.0
+lock voussoir@^1.0.0 => 1.0.1
+adv G:y05a C:25051 :: npm archway / S i0 f2.0.1
+adv G:y05b :: npm corbel / S i0
+adv G:y05c :: npm tracery / S i0 f1.0.0
+adv G:y05d :: npm voussoir / S i0 f1.0.1
+want archway 2.0.0 UNR src=url gap
+want archway 2.0.0 AFF C:25051,G:y05a
+want corbel 0.1.0 UNR src=file gap
+want keystoner 1.0.0 UNR src=git gap
+want lintelle 0.0.0 UNR src=link gap
+want pilastre 1.7.0 NOT
+want plinthe 3.3.0 NOT
+want spandrel 4.0.0 NOT
+want tracery 1.0.0 NOT
+want voussoir 1.0.1 NOT
+
+case bigproject-06 incomplete
+note Nine packages where unreadable records hit two, one of them also matched by a readable record, and one version is not strict SemVer.
+root weirdale@^1.0.0 ;; millrace@^2.0.0 ;; sluiceway@^5.0.0
+lock flumelet@^1.0.0 => 1.1.0 -> penstock@^1.0.0
+lock headrace@^3.0.0 => 3.0.0
+lock millrace@^2.0.0 => 2.2.0 -> flumelet@^1.0.0 ;; tailrace@^1.0.0
+lock penstock@^1.0.0 => 1.0.0
+lock penstock@^2.0.0 => 2.0.0
+lock sluiceway@^5.0.0 => 5.0.1 -> headrace@^3.0.0 ;; penstock@^2.0.0
+lock spillway@^1.0.0 => 1.0
+lock tailrace@^1.0.0 => 1.8.0
+lock weirdale@^1.0.0 => 1.0.0 -> spillway@^1.0.0
+adv G:y06a C:25061 :: npm flumelet / S i1.0.0 f1.2.0
+adv G:y06b C:25062 :: npm flumelet / T:LOOSE i0 f2
+adv G:y06c :: npm headrace / G i0
+adv G:y06d :: npm penstock / S i2.0.0 f2.0.1
+adv G:y06e :: npm spillway / S i0
+adv G:y06f wd=2024-04-04T04:04:04Z :: npm tailrace / V v1.8.0
+want flumelet 1.1.0 AFF gap C:25061,G:y06a
+want headrace 3.0.0 UNR gap
+want millrace 2.2.0 NOT
+want penstock 1.0.0 NOT
+want penstock 2.0.0 AFF G:y06d
+want sluiceway 5.0.1 NOT
+want spillway null UNR raw=1.0 gap
+want tailrace 1.8.0 NOT
+want weirdale 1.0.0 NOT
+
+case bigproject-07 incomplete
+note Fourteen components without any affected one, where a git package and a missing version line leave gaps.
+root @loom/warp@^9.0.0 ;; @loom/weft@^9.0.0 ;; heddle@~1.1.0 ;; bobbinet@git://git.example.invalid/loom/bobbinet.git#main
+dev shuttlecot@^2.0.0
+lock @loom/reed@9.1.0 => 9.1.0
+lock @loom/warp@^9.0.0 => 9.1.0 -> @loom/reed@9.1.0 ;; treadle-x@^1.0.0
+lock @loom/weft@^9.0.0 => 9.1.0 -> @loom/reed@9.1.0 ;; selvage@^0.2.0
+lock bobbinet@git://git.example.invalid/loom/bobbinet.git#main => 3.0.0 @@ git://git.example.invalid/loom/bobbinet.git#cc11bb22cc33dd44ee55ff66007788990a1b2c3d -> spoolie@^1.0.0
+lock carder@^1.0.0 => 1.2.3
+lock distaffe@^1.0.0 => 1.0.0
+lock heddle@~1.1.0 => 1.1.9 -> carder@^1.0.0
+lock selvage@^0.2.0 => 0.2.2
+lock shuttlecot@^2.0.0 => 2.7.1 -> distaffe@^1.0.0 ;; twillon@^3.0.0 ;; carder-old@npm:carder@^0.9.0
+lock carder-old@npm:carder@^0.9.0 => 0.9.9
+lock spoolie@^1.0.0 => 1.4.0
+lock treadle-x@^1.0.0 => - @@ https://registry.yarnpkg.com/treadle-x/-/treadle-x-1.0.0.tgz#dd11bb22cc33dd44ee55ff66007788990a1b2c3d
+lock twillon@^3.0.0 => 3.0.0 -> yarnlet@^1.0.0
+lock yarnlet@^1.0.0 => 1.0.0
+adv G:y07a :: npm carder / S i1.0.0 f1.2.3 / V 0.9.0
+adv G:y07b :: npm bobbinet / S i0
+adv G:y07c :: npm @loom/reed / S i9.1.1 :: npm @loom/warp / S i0 f9.1.0
+adv G:y07d :: npm treadle / S i0
+adv G:y07e :: npm yarnlet / S i1.0.0-0 f1.0.0
+want @loom/reed 9.1.0 NOT
+want @loom/warp 9.1.0 NOT
+want @loom/weft 9.1.0 NOT
+want bobbinet 3.0.0 UNR src=git gap
+want carder 1.2.3 NOT
+want carder 0.9.9 NOT
+want distaffe 1.0.0 NOT
+want heddle 1.1.9 NOT
+want selvage 0.2.2 NOT
+want shuttlecot 2.7.1 NOT
+want spoolie 1.4.0 NOT
+want treadle-x null UNR raw=- gap
+want twillon 3.0.0 NOT
+want yarnlet 1.0.0 NOT

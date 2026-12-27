@@ -1,0 +1,437 @@
+case aliaschain-01 positive
+note Two matching records that share one CVE alias form one group.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.0.3
+adv G:h01a C:08011 :: npm felbric / S i0 f1.1.0
+adv G:h01b C:08011 :: npm felbric / S i1.0.0 f1.0.4
+want felbric 1.0.3 AFF C:08011,G:h01a,G:h01b
+
+case aliaschain-02 positive
+note Two matching records without a common identifier stay two groups.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.0.3
+adv G:h02a C:08021 :: npm felbric / S i0 f1.1.0
+adv G:h02b C:08022 :: npm felbric / S i1.0.0 f1.0.4
+want felbric 1.0.3 AFF C:08021,G:h02a C:08022,G:h02b
+
+case aliaschain-03 positive
+note The third record links the first two through a chain of aliases, and the fourth stays alone.
+root felbric@^2.0.0
+lock felbric@^2.0.0 => 2.0.0
+adv G:h03a C:08031 :: npm felbric / S i2.0.0
+adv G:h03b C:08032 :: npm felbric / V 2.0.0
+adv G:h03c C:08032 C:08031 :: npm felbric / S i0 l2.0.0
+adv G:h03d C:08033 :: npm felbric / S i0 f2.0.1
+want felbric 2.0.0 AFF C:08031,C:08032,G:h03a,G:h03b,G:h03c C:08033,G:h03d
+
+case aliaschain-04 positive
+note The related field does not join records.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.2.0
+adv G:h04a C:08041 rel=G:h04b :: npm felbric / S i0 f1.3.0
+adv G:h04b C:08042 rel=G:h04a,C:08041 :: npm felbric / S i0 f1.4.0
+want felbric 1.2.0 AFF C:08041,G:h04a C:08042,G:h04b
+
+case aliaschain-05 positive
+note The ID of one record is an alias of the other, which joins them.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.2.0
+adv C:08051 :: npm felbric / S i0 f1.3.0
+adv G:h05a C:08051 :: npm felbric / S i0 f1.2.1
+want felbric 1.2.0 AFF C:08051,G:h05a
+
+case aliaschain-06 positive
+note The record that would link the two does not match this version, so they stay two groups.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.2.0
+adv G:h06a C:08061 :: npm felbric / S i0 f1.3.0
+adv G:h06b C:08061 C:08062 :: npm felbric / S i0 f1.2.0
+adv G:h06c C:08062 :: npm felbric / S i1.0.0 f2.0.0
+want felbric 1.2.0 AFF C:08061,G:h06a C:08062,G:h06c
+
+case aliaschain-07 positive
+note Each component only groups the records that match it, although both records share an alias.
+root felbric@^1.0.0 ;; grintle@^4.0.0
+lock felbric@^1.0.0 => 1.2.0
+lock grintle@^4.0.0 => 4.4.4
+adv G:h07a C:08071 :: npm felbric / S i0 f1.3.0
+adv G:h07b C:08071 C:08072 :: npm grintle / S i4.0.0 f4.5.0
+want felbric 1.2.0 AFF C:08071,G:h07a
+want grintle 4.4.4 AFF C:08071,C:08072,G:h07b
+
+case aliaschain-08 benign
+note Shared aliases do not matter when neither record matches.
+root felbric@^1.0.0
+lock felbric@^1.0.0 => 1.3.0
+adv G:h08a C:08081 :: npm felbric / S i0 f1.3.0
+adv G:h08b C:08081 :: npm felbric / S i1.4.0 f1.5.0
+want felbric 1.3.0 NOT
+
+case multiversion-01 positive
+note Two installed versions are judged one by one, and only the older one is in the range.
+root torvask@^2.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^1.0.0
+lock torvask@^1.0.0 => 1.9.0
+lock torvask@^2.0.0 => 2.0.1
+adv G:i01a C:09011 :: npm torvask / S i0 f2.0.0
+want torvask 1.9.0 AFF C:09011,G:i01a
+want torvask 2.0.1 NOT
+want klemmer 1.0.0 NOT
+
+case multiversion-02 positive
+note Both installed versions are affected, each in its own range.
+root torvask@^2.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^1.0.0
+lock torvask@^1.0.0 => 1.9.0
+lock torvask@^2.0.0 => 2.0.1
+adv G:i02a :: npm torvask / S i1.8.0 f1.9.1 / S i2.0.0 f2.0.2
+want torvask 1.9.0 AFF G:i02a
+want torvask 2.0.1 AFF G:i02a
+want klemmer 1.0.0 NOT
+
+case multiversion-03 benign
+note One installed version is below the range and the other above it.
+root torvask@^3.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^1.0.0
+lock torvask@^1.0.0 => 1.9.0
+lock torvask@^3.0.0 => 3.0.0
+adv G:i03a :: npm torvask / S i2.0.0 f3.0.0
+want torvask 1.9.0 NOT
+want torvask 3.0.0 NOT
+want klemmer 1.0.0 NOT
+
+case multiversion-04 positive
+note The outer two of three installed versions are affected by different records.
+root torvask@^3.0.0 ;; klemmer@^1.0.0 ;; sprindle@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^1.0.0
+lock sprindle@^1.0.0 => 1.0.0 -> torvask@^2.0.0
+lock torvask@^1.0.0 => 1.9.0
+lock torvask@^2.0.0 => 2.5.0
+lock torvask@^3.0.0 => 3.0.0
+adv G:i04a C:09041 :: npm torvask / S i0 l1.9.0
+adv G:i04b C:09042 :: npm torvask / S i3.0.0 f3.0.1
+want torvask 1.9.0 AFF C:09041,G:i04a
+want torvask 2.5.0 NOT
+want torvask 3.0.0 AFF C:09042,G:i04b
+want klemmer 1.0.0 NOT
+want sprindle 1.0.0 NOT
+
+case multiversion-05 positive
+note A release candidate and its release are two components, and only the candidate is below the fix.
+root torvask@^2.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@2.0.0-rc.1
+lock torvask@2.0.0-rc.1 => 2.0.0-rc.1
+lock torvask@^2.0.0 => 2.0.0
+adv G:i05a :: npm torvask / S i1.0.0 f2.0.0
+want torvask 2.0.0-rc.1 AFF G:i05a
+want torvask 2.0.0 NOT
+want klemmer 1.0.0 NOT
+
+case multiversion-06 benign
+note Two separate registry entries with one name and version are one component.
+root torvask@^2.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^2.1.0
+lock torvask@^2.0.0 => 2.1.0
+lock torvask@^2.1.0 => 2.1.0
+adv G:i06a :: npm torvask / S i0 f2.1.0
+want torvask 2.1.0 NOT
+want klemmer 1.0.0 NOT
+
+case multiversion-07 positive
+note Two separate registry entries with one name and version give one affected component.
+root torvask@^2.0.0 ;; klemmer@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@~2.1.0
+lock torvask@^2.0.0 => 2.1.0
+lock torvask@~2.1.0 => 2.1.0
+adv G:i07a :: npm torvask / S i0 f2.1.1
+want torvask 2.1.0 AFF G:i07a
+want klemmer 1.0.0 NOT
+
+case npmalias-01 positive
+note The alias points to the real package that the record names.
+root pretty-tarnip@npm:tarnip@^1.0.0
+lock pretty-tarnip@npm:tarnip@^1.0.0 => 1.0.7
+adv G:j01a C:10011 :: npm tarnip / S i0 f1.1.0
+want tarnip 1.0.7 AFF C:10011,G:j01a
+
+case npmalias-02 benign
+note The record names the alias, not the real package behind it.
+root tarnip@npm:tarnip-fork@^1.0.0
+lock tarnip@npm:tarnip-fork@^1.0.0 => 1.0.7
+adv G:j02a :: npm tarnip / S i0 f1.1.0
+want tarnip-fork 1.0.7 NOT
+
+case npmalias-03 positive
+note An alias and a direct entry with the same real name and version are one component.
+root tarnip@^1.0.0 ;; old-tarnip@npm:tarnip@~1.0.0
+lock old-tarnip@npm:tarnip@~1.0.0 => 1.0.7
+lock tarnip@^1.0.0 => 1.0.7
+adv G:j03a :: npm tarnip / S i1.0.0 l1.0.7
+want tarnip 1.0.7 AFF G:j03a
+
+case npmalias-04 positive
+note Two aliases of one package install two versions and only one is affected.
+root tarnip-v1@npm:tarnip@^1.0.0 ;; tarnip-v2@npm:tarnip@^2.0.0
+lock tarnip-v1@npm:tarnip@^1.0.0 => 1.4.0
+lock tarnip-v2@npm:tarnip@^2.0.0 => 2.0.0
+adv G:j04a :: npm tarnip / S i2.0.0-0 f2.1.0
+want tarnip 1.4.0 NOT
+want tarnip 2.0.0 AFF G:j04a
+
+case npmalias-05 positive
+note The alias points to a scoped package, whose full name is the real name.
+root vexil@npm:@dunmore/vexil@^3.1.0
+lock vexil@npm:@dunmore/vexil@^3.1.0 => 3.1.0
+adv G:j05a :: npm @dunmore/vexil / S i3.0.0 f3.1.1
+adv G:j05b :: npm vexil / S i0
+want @dunmore/vexil 3.1.0 AFF G:j05a
+
+case npmalias-06 benign
+note A scoped alias hides an unscoped real package, and only the scoped name has a record.
+root @dunmore/vexil@npm:vexil-lite@^3.0.0
+lock @dunmore/vexil@npm:vexil-lite@^3.0.0 => 3.1.0
+adv G:j06a :: npm @dunmore/vexil / S i0
+want vexil-lite 3.1.0 NOT
+
+case npmalias-07 positive
+note One entry with an alias pattern and a direct pattern is the real package, whatever its name line says.
+root tarnip@^4.0.0 ;; tarnip-cjs@npm:tarnip@^4.2.0
+lock tarnip-cjs@npm:tarnip@^4.2.0 ;; tarnip@^4.0.0 => 4.2.3 %% tarnip-cjs
+adv G:j07a C:10071 :: npm tarnip / S i4.0.0 f4.3.0
+adv G:j07b :: npm tarnip-cjs / S i0
+want tarnip 4.2.3 AFF C:10071,G:j07a
+
+case npmalias-08 incomplete
+note The real package behind the alias has a version that is not strict SemVer.
+root short-tarnip@npm:tarnip@^1.0.0
+lock short-tarnip@npm:tarnip@^1.0.0 => 1.0
+adv G:j08a :: npm tarnip / S i2.0.0 f2.1.0
+want tarnip null UNR raw=1.0 gap
+
+case scoped-01 positive
+note The scoped name matches as a whole.
+root @veltro/panel@^1.0.0
+lock @veltro/panel@^1.0.0 => 1.3.3
+adv G:k01a C:11011 :: npm @veltro/panel / S i1.3.0 f1.3.4
+want @veltro/panel 1.3.3 AFF C:11011,G:k01a
+
+case scoped-02 benign
+note Records for the unscoped name, another scope and the name without its at sign are all other packages.
+root @veltro/panel@^1.0.0
+lock @veltro/panel@^1.0.0 => 1.3.3
+adv G:k02a :: npm panel / S i0
+adv G:k02b :: npm @veltra/panel / S i0
+adv G:k02c :: npm veltro/panel / S i0
+want @veltro/panel 1.3.3 NOT
+
+case scoped-03 positive
+note The scoped and the unscoped package have one version, and only the unscoped one is named.
+root @veltro/quorn@^2.0.0 ;; quorn@^2.0.0
+lock @veltro/quorn@^2.0.0 => 2.2.0
+lock quorn@^2.0.0 => 2.2.0
+adv G:k03a :: npm quorn / V 2.2.0
+want @veltro/quorn 2.2.0 NOT
+want quorn 2.2.0 AFF G:k03a
+
+case scoped-04 benign
+note Two scoped patterns share one entry whose version is the fixed one.
+root @veltro/panel@^1.0.0 ;; @veltro/shell@^1.0.0
+lock @veltro/panel@^1.0.0 ;; @veltro/panel@^1.3.0 => 1.3.4
+lock @veltro/shell@^1.0.0 => 1.0.0 -> @veltro/panel@^1.3.0
+adv G:k04a :: npm @veltro/panel / S i1.3.0 f1.3.4
+want @veltro/panel 1.3.4 NOT
+want @veltro/shell 1.0.0 NOT
+
+case scoped-05 positive
+note Dots, digits and underscores in a scoped name belong to the name.
+root @vel.tro2/x_panel.core@~0.9.0
+lock @vel.tro2/x_panel.core@~0.9.0 => 0.9.1
+adv G:k05a :: npm @vel.tro2/x_panel.core / S i0 f0.10.0
+want @vel.tro2/x_panel.core 0.9.1 AFF G:k05a
+
+case scoped-06 incomplete
+note A scoped package from a git address stays a git component although a record matches its version.
+root @veltro/panel@git+ssh://git@git.example.invalid/veltro/panel.git#v1.3.3
+lock @veltro/panel@git+ssh://git@git.example.invalid/veltro/panel.git#v1.3.3 => 1.3.3 @@ git+ssh://git@git.example.invalid/veltro/panel.git#0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+adv G:k06a :: npm @veltro/panel / S i1.3.0 f1.3.4
+want @veltro/panel 1.3.3 UNR src=git gap
+
+case nearname-01 benign
+note Names that differ by a hyphen, an underscore or a suffix are other packages.
+root snarfle-kit@^1.0.0
+lock snarfle-kit@^1.0.0 => 1.0.0
+adv G:l01a :: npm snarflekit / S i0
+adv G:l01b :: npm snarfle_kit / S i0
+adv G:l01c :: npm snarfle-kit.js / S i0
+adv G:l01d :: npm snarfle-kits / S i0
+want snarfle-kit 1.0.0 NOT
+
+case nearname-02 benign
+note A record for a shorter name does not cover longer names that start with it.
+root snarfle-kit@^1.0.0 ;; snarfle-core@^1.0.0
+lock snarfle-core@^1.0.0 => 1.0.0
+lock snarfle-kit@^1.0.0 => 1.0.0
+adv G:l02a C:12021 :: npm snarfle / S i0
+want snarfle-kit 1.0.0 NOT
+want snarfle-core 1.0.0 NOT
+
+case nearname-03 benign
+note Package names are compared exactly, including upper and lower case.
+root Snarfle@^1.0.0
+lock Snarfle@^1.0.0 => 1.0.0
+adv G:l03a :: npm snarfle / S i0
+want Snarfle 1.0.0 NOT
+
+case nearname-04 positive
+note Of three similar names with one version only the exact one is affected.
+root snarfle@^1.0.0 ;; snarfle.js@^1.0.0 ;; snarfles@^1.0.0
+lock snarfle.js@^1.0.0 => 1.0.0
+lock snarfle@^1.0.0 => 1.0.0
+lock snarfles@^1.0.0 => 1.0.0
+adv G:l04a :: npm snarfle.js / V 1.0.0
+want snarfle 1.0.0 NOT
+want snarfle.js 1.0.0 AFF G:l04a
+want snarfles 1.0.0 NOT
+
+case nearname-05 benign
+note The package name ends in a version-like number that is not its version.
+root zindle-1.2.0@^3.0.0
+lock zindle-1.2.0@^3.0.0 => 3.0.0
+adv G:l05a :: npm zindle-1.2.0 / S i1.0.0 f2.0.0
+adv G:l05b :: npm zindle / V 1.2.0 3.0.0
+want zindle-1.2.0 3.0.0 NOT
+
+case ecosystem-01 benign
+note Records of other ecosystems with the same package name are ignored.
+root murklow@^1.0.0
+lock murklow@^1.0.0 => 1.0.0
+adv G:p01a :: PyPI murklow / E i0
+adv G:p01b :: RubyGems murklow / E i0 f9.0.0
+adv G:p01c :: crates.io murklow / S i0
+want murklow 1.0.0 NOT
+
+case ecosystem-02 positive
+note One record covers two ecosystems and its npm entry matches.
+root murklow@^1.0.0
+lock murklow@^1.0.0 => 1.0.0
+adv G:p02a C:16021 :: PyPI murklow / E i0 f0.5.0 :: npm murklow / S i0 f1.0.1
+want murklow 1.0.0 AFF C:16021,G:p02a
+
+case ecosystem-03 benign
+note Only the entry for another ecosystem covers the version, not the npm entry.
+root murklow@^1.0.0
+lock murklow@^1.0.0 => 1.0.0
+adv G:p03a :: npm murklow / S i0 f1.0.0 :: PyPI murklow / E i0 f3.0.0
+want murklow 1.0.0 NOT
+
+case ecosystem-04 benign
+note Unusable data for another ecosystem leaves no gap for the npm package.
+root murklow@^1.0.0
+lock murklow@^1.0.0 => 1.0.0
+adv G:p04a :: PyPI murklow / E i0 f1.0rc2 / V 1.0 0.9b1
+adv G:p04b :: Packagist murklow / none
+want murklow 1.0.0 NOT
+
+case ecosystem-05 positive
+note Only the npm record is in the group although a record of another ecosystem shares its alias.
+root murklow@^1.0.0
+lock murklow@^1.0.0 => 1.0.0
+adv G:p05a C:16051 :: PyPI murklow / E i0
+adv G:p05b C:16051 :: npm murklow / S i1.0.0 f1.2.0
+want murklow 1.0.0 AFF C:16051,G:p05b
+
+case multipackage-01 positive
+note One record names three packages, and each installed one is judged by its own range.
+root jorvell@^1.0.0 ;; jorvell-dom@^1.0.0
+lock jorvell-dom@^1.0.0 => 1.4.0
+lock jorvell@^1.0.0 => 1.4.0
+adv G:q01a C:17011 :: npm jorvell / S i0 f1.4.0 :: npm jorvell-dom / S i0 f1.4.1 :: npm jorvell-server / S i0 f1.4.2
+want jorvell 1.4.0 NOT
+want jorvell-dom 1.4.0 AFF C:17011,G:q01a
+
+case multipackage-02 positive
+note One record matches two installed packages.
+root jorvell@^1.0.0 ;; jorvell-dom@^1.0.0
+lock jorvell-dom@^1.0.0 => 1.4.0
+lock jorvell@^1.0.0 => 1.3.0
+adv G:q02a C:17021 :: npm jorvell-dom / V 1.4.0 :: npm jorvell / S i1.3.0 f1.4.0
+want jorvell 1.3.0 AFF C:17021,G:q02a
+want jorvell-dom 1.4.0 AFF C:17021,G:q02a
+
+case multipackage-03 benign
+note Each installed version is only covered by the range of the other package.
+root jorvell@^1.0.0 ;; jorvell-dom@^2.0.0
+lock jorvell-dom@^2.0.0 => 2.1.0
+lock jorvell@^1.0.0 => 1.4.0
+adv G:q03a :: npm jorvell / S i2.0.0 f2.2.0 :: npm jorvell-dom / S i1.0.0 f1.5.0
+want jorvell 1.4.0 NOT
+want jorvell-dom 2.1.0 NOT
+
+case multipackage-04 incomplete
+note The entry for one package is unreadable and the entry for the other matches.
+root jorvell@^1.0.0 ;; jorvell-dom@^1.0.0
+lock jorvell-dom@^1.0.0 => 1.4.0
+lock jorvell@^1.0.0 => 1.4.0
+adv G:q04a C:17041 :: npm jorvell / S i0 f1.5 :: npm jorvell-dom / S i0 f1.5.0
+want jorvell 1.4.0 UNR gap
+want jorvell-dom 1.4.0 AFF C:17041,G:q04a
+
+case multipackage-05 positive
+note An unreadable entry for a package that is not installed leaves no gap.
+root jorvell-dom@^1.0.0
+lock jorvell-dom@^1.0.0 => 1.4.0
+adv G:q05a :: npm jorvell / S i0 f1.5 :: npm jorvell-dom / S i0 f1.5.0
+want jorvell-dom 1.4.0 AFF G:q05a
+
+case multipackage-06 benign
+note The unreadable entry is for a package that is not installed, and the readable one does not match.
+root jorvell-dom@^1.0.0
+lock jorvell-dom@^1.0.0 => 1.5.0
+adv G:q06a :: npm jorvell / none :: npm jorvell-dom / S i0 f1.5.0
+want jorvell-dom 1.5.0 NOT
+
+case withdrawn-01 benign
+note A record withdrawn in the past is ignored.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r01a C:18011 wd=2024-03-01T00:00:00Z :: npm ablinet / S i0
+want ablinet 1.0.0 NOT
+
+case withdrawn-02 positive
+note A withdrawal time in the far future has not happened yet, so the record counts.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r02a C:18021 wd=2199-01-01T00:00:00Z :: npm ablinet / S i0
+want ablinet 1.0.0 AFF C:18021,G:r02a
+
+case withdrawn-03 positive
+note Only the live record counts, and the withdrawn one adds nothing to the group although they share an alias.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r03a C:18031 C:18032 wd=2023-11-20T08:15:30.250Z :: npm ablinet / S i0
+adv G:r03b C:18031 :: npm ablinet / S i0 f1.0.1
+want ablinet 1.0.0 AFF C:18031,G:r03b
+
+case withdrawn-04 benign
+note An unreadable record that was withdrawn in the past leaves no gap.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r04a wd=2022-06-30T23:59:59Z :: npm ablinet / none
+adv G:r04b :: npm ablinet / S i2.0.0
+want ablinet 1.0.0 NOT
+
+case withdrawn-05 positive
+note The withdrawn record would link the two live ones, so they stay two groups.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r05a C:18051 :: npm ablinet / S i0
+adv G:r05b C:18051 C:18052 wd=2021-01-01T00:00:00Z :: npm ablinet / S i0
+adv G:r05c C:18052 :: npm ablinet / S i1.0.0
+want ablinet 1.0.0 AFF C:18051,G:r05a C:18052,G:r05c
+
+case withdrawn-06 incomplete
+note An unreadable record whose withdrawal lies in the far future still counts as a gap.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r06a wd=2199-12-31T00:00:00Z :: npm ablinet / T:CALVER i0
+want ablinet 1.0.0 UNR gap

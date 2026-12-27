@@ -1,0 +1,413 @@
+case boundary-01 positive
+note The fixed version is exclusive, so the patch right below it is still inside the range.
+root quillow@^1.0.0
+lock quillow@^1.0.0 => 1.4.2
+adv G:a01a C:01011 :: npm quillow / S i0 f1.4.3
+want quillow 1.4.2 AFF C:01011,G:a01a
+
+case boundary-02 benign
+note The installed version equals the fixed version, which is outside the range.
+root quillow@^1.0.0
+lock quillow@^1.0.0 => 1.4.3
+adv G:a02a C:01021 :: npm quillow / S i0 f1.4.3
+want quillow 1.4.3 NOT
+
+case boundary-03 positive
+note The introduced version is inclusive.
+root brambex@~2.1.0
+lock brambex@~2.1.0 => 2.1.0
+adv G:a03a :: npm brambex / S i2.1.0 f2.3.0
+want brambex 2.1.0 AFF G:a03a
+
+case boundary-04 benign
+note One patch below the introduced version is outside the range.
+root brambex@^2.0.0
+lock brambex@^2.0.0 => 2.0.9
+adv G:a04a :: npm brambex / S i2.1.0 f2.3.0
+want brambex 2.0.9 NOT
+
+case boundary-05 benign
+note Version numbers compare as numbers, so 1.10.0 is after the fix in 1.9.0 and 10.0.0 after the fix in 9.0.0.
+root skolti@^1.2.0 ;; varnip@^10.0.0
+lock skolti@^1.2.0 => 1.10.0
+lock varnip@^10.0.0 => 10.0.0
+adv G:a05a :: npm skolti / S i0 f1.9.0
+adv G:a05b :: npm varnip / S i2.0.0 f9.0.0
+want skolti 1.10.0 NOT
+want varnip 10.0.0 NOT
+
+case boundary-06 positive
+note Version numbers compare as numbers, so 1.9.0 is before the fix in 1.10.0.
+root skolti@^1.2.0 ;; varnip@3.2.10
+lock skolti@^1.2.0 => 1.9.0
+lock varnip@3.2.10 => 3.2.10
+adv G:a06a C:01061 :: npm skolti / S i1.2.0 f1.10.0
+adv G:a06b :: npm varnip / S i3.0.0 f3.2.10
+want skolti 1.9.0 AFF C:01061,G:a06a
+want varnip 3.2.10 NOT
+
+case boundary-07 positive
+note Introduced 0 is before everything, also before 0.0.0, and a range without an end stays open.
+root ploven@0.0.0 ;; dremmit@^7.0.0
+lock dremmit@^7.0.0 => 7.2.1
+lock ploven@0.0.0 => 0.0.0
+adv G:a07a :: npm ploven / S i0 f0.0.1
+adv G:a07b :: npm dremmit / S i1.5.0
+want ploven 0.0.0 AFF G:a07a
+want dremmit 7.2.1 AFF G:a07b
+
+case boundary-08 benign
+note No advisory names the package, so there is nothing to match and nothing missing.
+root ploven@^0.3.0
+lock ploven@^0.3.0 => 0.3.4
+want ploven 0.3.4 NOT
+
+case prerelease-01 positive
+note A release candidate sorts before its release, so it is below the fixed version.
+root ostrava-kit@2.0.0-rc.1
+lock ostrava-kit@2.0.0-rc.1 => 2.0.0-rc.1
+adv G:b01a C:02011 :: npm ostrava-kit / S i1.0.0 f2.0.0
+want ostrava-kit 2.0.0-rc.1 AFF C:02011,G:b01a
+
+case prerelease-02 benign
+note A release candidate sorts before its release, so it is below the introduced version.
+root ostrava-kit@^2.0.0-rc.0
+lock ostrava-kit@^2.0.0-rc.0 => 2.0.0-rc.1
+adv G:b02a :: npm ostrava-kit / S i2.0.0 f2.4.0
+want ostrava-kit 2.0.0-rc.1 NOT
+
+case prerelease-03 benign
+note Numeric prerelease identifiers compare as numbers, so beta.11 is after the fix in beta.2.
+root lumeko@^3.0.0-beta.2
+lock lumeko@^3.0.0-beta.2 => 3.0.0-beta.11
+adv G:b03a :: npm lumeko / S i0 f3.0.0-beta.2
+want lumeko 3.0.0-beta.11 NOT
+
+case prerelease-04 positive
+note Numeric prerelease identifiers compare as numbers, so beta.2 is before the fix in beta.11.
+root lumeko@^3.0.0-beta.2
+lock lumeko@^3.0.0-beta.2 => 3.0.0-beta.2
+adv G:b04a :: npm lumeko / S i3.0.0-beta.1 f3.0.0-beta.11
+want lumeko 3.0.0-beta.2 AFF G:b04a
+
+case prerelease-05 positive
+note A shorter prerelease sorts first when all earlier identifiers are equal, so alpha is before alpha.1.
+root tessarn@1.0.0-alpha
+lock tessarn@1.0.0-alpha => 1.0.0-alpha
+adv G:b05a :: npm tessarn / S i0 f1.0.0-alpha.1
+want tessarn 1.0.0-alpha AFF G:b05a
+
+case prerelease-06 benign
+note A numeric identifier sorts below a textual one, so alpha.beta is after the fix in alpha.9.
+root tessarn@1.0.0-alpha.beta
+lock tessarn@1.0.0-alpha.beta => 1.0.0-alpha.beta
+adv G:b06a :: npm tessarn / S i0 f1.0.0-alpha.9
+want tessarn 1.0.0-alpha.beta NOT
+
+case prerelease-07 positive
+note The lowest prerelease 4.0.0-0 opens the range, and canary.7 sorts above it.
+root wendrol@canary
+lock wendrol@canary => 4.0.0-canary.7
+adv G:b07a :: npm wendrol / S i4.0.0-0 f4.1.0
+want wendrol 4.0.0-canary.7 AFF G:b07a
+
+case prerelease-08 positive
+note Textual identifiers compare in ASCII order, so RC is before beta and still below the fix.
+root wendrol@1.0.0-RC.1
+lock wendrol@1.0.0-RC.1 => 1.0.0-RC.1
+adv G:b08a :: npm wendrol / S i0 f1.0.0-beta.1
+want wendrol 1.0.0-RC.1 AFF G:b08a
+
+case prerelease-09 benign
+note The full release is after a fix that landed in one of its prereleases.
+root wendrol@^1.0.0 ;; lumeko@4.1.0-canary.2
+lock lumeko@4.1.0-canary.2 => 4.1.0-canary.2
+lock wendrol@^1.0.0 => 1.0.0
+adv G:b09a :: npm wendrol / S i0 f1.0.0-rc.3
+adv G:b09b :: npm lumeko / S i4.0.0 f4.1.0-canary.2
+want wendrol 1.0.0 NOT
+want lumeko 4.1.0-canary.2 NOT
+
+case eventorder-01 positive
+note Events are ordered by version, not by their place in the list.
+root carvost@^1.0.0
+lock carvost@^1.0.0 => 1.5.0
+adv G:c01a C:03011 :: npm carvost / S f2.0.0 i1.0.0
+want carvost 1.5.0 AFF C:03011,G:c01a
+
+case eventorder-02 benign
+note After sorting, 1.3.0 lies in the gap between the fix in 1.2.0 and the return in 1.4.0.
+root carvost@^1.0.0
+lock carvost@^1.0.0 => 1.3.0
+adv G:c02a :: npm carvost / S f1.2.0 i1.4.0 i0 f1.6.0
+want carvost 1.3.0 NOT
+
+case eventorder-03 positive
+note After sorting, 1.5.9 lies in the second interval.
+root carvost@^1.0.0
+lock carvost@^1.0.0 => 1.5.9
+adv G:c03a :: npm carvost / S f1.2.0 i1.4.0 i0 f1.6.0
+want carvost 1.5.9 AFF G:c03a
+
+case eventorder-04 benign
+note A descending event list still leaves 2.2.0 between the two intervals.
+root mirelda@~2.2.0
+lock mirelda@~2.2.0 => 2.2.0
+adv G:c04a :: npm mirelda / S f3.0.0 i2.5.0 f2.0.0 i1.0.0
+want mirelda 2.2.0 NOT
+
+case eventorder-05 positive
+note A second introduced event in an open range changes nothing.
+root mirelda@^1.0.0
+lock mirelda@^1.0.0 => 1.2.0
+adv G:c05a :: npm mirelda / S i1.5.0 f2.0.0 i1.0.0
+want mirelda 1.2.0 AFF G:c05a
+
+case eventorder-06 benign
+note The first fix closes the range and a later fix does not reopen it.
+root mirelda@^1.0.0
+lock mirelda@^1.0.0 => 1.7.0
+adv G:c06a :: npm mirelda / S f2.0.0 i0 f1.5.0
+want mirelda 1.7.0 NOT
+
+case eventorder-07 positive
+note Events sort by numeric version, so 10.1.0 is in the interval that opens at 10.0.0 and 9.7.0 is in the gap.
+root mirelda@^10.0.0 ;; carvost@^1.0.0
+lock carvost@^1.0.0 => 1.0.0 -> mirelda@^9.0.0
+lock mirelda@^10.0.0 => 10.1.0
+lock mirelda@^9.0.0 => 9.7.0
+adv G:c07a :: npm mirelda / S i10.0.0 f9.5.0 i9.0.0 f10.2.0
+want mirelda 10.1.0 AFF G:c07a
+want mirelda 9.7.0 NOT
+want carvost 1.0.0 NOT
+
+case multirange-01 positive
+note Ranges add up, and the second one covers the version.
+root hestrun@^2.0.0
+lock hestrun@^2.0.0 => 2.3.9
+adv G:d01a C:04011 :: npm hestrun / S i1.0.0 f1.3.0 / S i2.0.0 f2.4.0
+want hestrun 2.3.9 AFF C:04011,G:d01a
+
+case multirange-02 benign
+note The version lies between the two ranges.
+root hestrun@^1.0.0
+lock hestrun@^1.0.0 => 1.8.0
+adv G:d02a :: npm hestrun / S i1.0.0 f1.3.0 / S i2.0.0 f2.4.0
+want hestrun 1.8.0 NOT
+
+case multirange-03 positive
+note A fix in one range does not cancel another range that still covers the version.
+root hestrun@^1.0.0
+lock hestrun@^1.0.0 => 1.7.0
+adv G:d03a :: npm hestrun / S i0 f1.5.0 / S i1.0.0 f2.0.0
+want hestrun 1.7.0 AFF G:d03a
+
+case multirange-04 positive
+note Two affected entries for one name in one record add up.
+root polwick@^3.0.0
+lock polwick@^3.0.0 => 3.0.4
+adv G:d04a :: npm polwick / S i1.0.0 f1.9.2 :: npm polwick / S i3.0.0 f3.0.5
+want polwick 3.0.4 AFF G:d04a
+
+case multirange-05 benign
+note Neither of the two affected entries for this name covers the version.
+root polwick@^3.0.0
+lock polwick@^3.0.0 => 3.0.5
+adv G:d05a :: npm polwick / S i1.0.0 f1.9.2 :: npm polwick / S i3.0.0 f3.0.5
+want polwick 3.0.5 NOT
+
+case multirange-06 positive
+note An ECOSYSTEM range counts like a SEMVER range and the two add up.
+root polwick@^1.0.0
+lock polwick@^1.0.0 => 1.3.0
+adv G:d06a :: npm polwick / S i1.0.0 f1.2.0 / E i1.0.0 f1.4.0
+want polwick 1.3.0 AFF G:d06a
+
+case multirange-07 benign
+note A GIT range next to a usable range is ignored, and the usable range ends at the installed version.
+root polwick@^1.0.0
+lock polwick@^1.0.0 => 1.1.0
+adv G:d07a :: npm polwick / G i0 / S i0 f1.1.0
+want polwick 1.1.0 NOT
+
+case multirange-08 positive
+note A GIT range next to a usable range is ignored, and the usable range covers the version.
+root polwick@^1.0.0
+lock polwick@^1.0.0 => 1.0.9
+adv G:d08a :: npm polwick / G i0 f8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d / E i0 f1.1.0
+want polwick 1.0.9 AFF G:d08a
+
+case limit-01 positive
+note A version below the limit is inside the open range.
+root gorbinet@^1.0.0
+lock gorbinet@^1.0.0 => 1.9.9
+adv G:e01a :: npm gorbinet / S i0 x2.0.0
+want gorbinet 1.9.9 AFF G:e01a
+
+case limit-02 benign
+note The limit is exclusive.
+root gorbinet@^2.0.0
+lock gorbinet@^2.0.0 => 2.0.0
+adv G:e02a :: npm gorbinet / S i0 x2.0.0
+want gorbinet 2.0.0 NOT
+
+case limit-03 benign
+note The limit caps the range before its fix, so 2.4.0 is outside.
+root gorbinet@^2.0.0
+lock gorbinet@^2.0.0 => 2.4.0
+adv G:e03a :: npm gorbinet / S i1.0.0 f3.0.0 x2.0.0
+want gorbinet 2.4.0 NOT
+
+case limit-04 positive
+note A prerelease of the limit version sorts below the limit.
+root gorbinet@2.0.0-beta.1
+lock gorbinet@2.0.0-beta.1 => 2.0.0-beta.1
+adv G:e04a C:05041 :: npm gorbinet / S i1.0.0 x2.0.0
+want gorbinet 2.0.0-beta.1 AFF C:05041,G:e04a
+
+case limit-05 benign
+note The fix closes the range before the limit is reached.
+root gorbinet@^1.0.0
+lock gorbinet@^1.0.0 => 1.5.0
+adv G:e05a :: npm gorbinet / S x2.0.0 f1.2.0 i0
+want gorbinet 1.5.0 NOT
+
+case limit-06 positive
+note A limit caps only its own range, and the second range covers the version.
+root gorbinet@^2.0.0
+lock gorbinet@^2.0.0 => 2.1.0
+adv G:e06a :: npm gorbinet / S i0 x1.0.0 / S i2.0.0 f2.2.0
+want gorbinet 2.1.0 AFF G:e06a
+
+case limit-07 positive
+note A limit listed first still only caps, and the version is below both the fix and the limit.
+root gorbinet@~4.7.0
+lock gorbinet@~4.7.0 => 4.7.9
+adv G:e07a :: npm gorbinet / E x5.0.0 f4.8.0 i4.0.0
+want gorbinet 4.7.9 AFF G:e07a
+
+case lastaffected-01 positive
+note The last affected version is inclusive.
+root yarrowel@^1.0.0
+lock yarrowel@^1.0.0 => 1.5.0
+adv G:f01a C:06011 :: npm yarrowel / S i1.0.0 l1.5.0
+want yarrowel 1.5.0 AFF C:06011,G:f01a
+
+case lastaffected-02 benign
+note One patch after the last affected version is outside.
+root yarrowel@^1.0.0
+lock yarrowel@^1.0.0 => 1.5.1
+adv G:f02a :: npm yarrowel / S i1.0.0 l1.5.0
+want yarrowel 1.5.1 NOT
+
+case lastaffected-03 benign
+note The version lies after the last affected version and before the next introduced version.
+root yarrowel@^1.0.0
+lock yarrowel@^1.0.0 => 1.5.3
+adv G:f03a :: npm yarrowel / S i1.0.0 l1.5.0 i1.6.0 f1.7.0
+want yarrowel 1.5.3 NOT
+
+case lastaffected-04 positive
+note The range opens again at the later introduced version.
+root yarrowel@^1.0.0
+lock yarrowel@^1.0.0 => 1.6.0
+adv G:f04a :: npm yarrowel / S i1.6.0 l1.5.0 i1.0.0 f1.7.0
+want yarrowel 1.6.0 AFF G:f04a
+
+case lastaffected-05 positive
+note Introduced and last affected at one version cover exactly that version.
+root yarrowel@2.2.2 ;; dalmeco@^1.0.0
+lock dalmeco@^1.0.0 => 1.1.0 -> yarrowel@^2.2.3
+lock yarrowel@2.2.2 => 2.2.2
+lock yarrowel@^2.2.3 => 2.2.3
+adv G:f05a :: npm yarrowel / S i2.2.2 l2.2.2
+want yarrowel 2.2.2 AFF G:f05a
+want yarrowel 2.2.3 NOT
+want dalmeco 1.1.0 NOT
+
+case lastaffected-06 positive
+note The version is both the inclusive end of one interval and the inclusive start of the next.
+root dalmeco@^1.0.0
+lock dalmeco@^1.0.0 => 1.5.0
+adv G:f06a :: npm dalmeco / S i1.0.0 l1.5.0 i1.5.0 f2.0.0
+want dalmeco 1.5.0 AFF G:f06a
+
+case lastaffected-07 benign
+note A prerelease of the next patch sorts after the last affected release.
+root dalmeco@2.0.1-alpha.0 ;; yarrowel@^2.0.0
+lock dalmeco@2.0.1-alpha.0 => 2.0.1-alpha.0
+lock yarrowel@^2.0.0 => 2.0.0
+adv G:f07a :: npm dalmeco / S i0 l2.0.0
+adv G:f07b :: npm yarrowel / S i0 l2.0.0-rc.2
+want dalmeco 2.0.1-alpha.0 NOT
+want yarrowel 2.0.0 NOT
+
+case versionlist-01 positive
+note A record without ranges matches through its version list.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.1.1
+adv G:g01a C:07011 :: npm ninquel / V 1.0.9 1.1.1 1.2.0
+want ninquel 1.1.1 AFF C:07011,G:g01a
+
+case versionlist-02 benign
+note A version list matches whole versions only, never prefixes or neighbours.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.1.1
+adv G:g02a :: npm ninquel / V 1.1.0 1.1.10 1.1.2 11.1.1 1.1.1-rc.1
+want ninquel 1.1.1 NOT
+
+case versionlist-03 positive
+note The range ends earlier but the version list names the installed version.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.8.0
+adv G:g03a :: npm ninquel / S i1.0.0 f1.2.0 / V 1.8.0
+want ninquel 1.8.0 AFF G:g03a
+
+case versionlist-04 positive
+note The version list lacks the installed version but the range covers it.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.1.5
+adv G:g04a :: npm ninquel / S i1.0.0 f1.2.0 / V 1.0.0 1.0.1 1.1.0
+want ninquel 1.1.5 AFF G:g04a
+
+case versionlist-05 benign
+note A GIT range beside a version list is ignored and the list does not name the version.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.3.0
+adv G:g05a :: npm ninquel / G i0 / V 1.2.0 1.2.1
+want ninquel 1.3.0 NOT
+
+case versionlist-06 positive
+note A GIT range beside a version list is ignored and the list names the prerelease.
+root ninquel@1.3.0-rc.1
+lock ninquel@1.3.0-rc.1 => 1.3.0-rc.1
+adv G:g06a :: npm ninquel / G i0 / V 1.3.0-rc.1
+want ninquel 1.3.0-rc.1 AFF G:g06a
+
+case buildmeta-01 benign
+note Build metadata is ignored, so the installed build equals the fixed version.
+root orbelin@^1.4.0
+lock orbelin@^1.4.0 => 1.4.0+build.1
+adv G:z01a :: npm orbelin / S i1.0.0 f1.4.0
+want orbelin 1.4.0+build.1 NOT
+
+case buildmeta-02 positive
+note Build metadata is ignored on both sides of a version list.
+root orbelin@^1.4.0
+lock orbelin@^1.4.0 => 1.4.0+linux.x64
+adv G:z02a C:26021 :: npm orbelin / V 1.4.0+darwin.arm64
+want orbelin 1.4.0+linux.x64 AFF C:26021,G:z02a
+
+case buildmeta-03 positive
+note Build metadata in a last affected event does not move the boundary.
+root orbelin@^1.4.0
+lock orbelin@^1.4.0 => 1.4.0
+adv G:z03a :: npm orbelin / S i1.0.0 l1.4.0+hotfix
+want orbelin 1.4.0 AFF G:z03a
+
+case buildmeta-04 benign
+note A hyphen inside build metadata does not make a prerelease, so this is the fixed release.
+root orbelin@^2.0.0
+lock orbelin@^2.0.0 => 2.0.0+rc-1
+adv G:z04a :: npm orbelin / S i1.0.0 f2.0.0
+want orbelin 2.0.0+rc-1 NOT

@@ -1,0 +1,169 @@
+case boundary-09 benign
+note Strict SemVer sets no upper bound for numbers, so ...992 is one patch below the introduced ...993.
+root grandiol@^1.0.0
+lock grandiol@^1.0.0 => 1.0.9007199254740992
+adv G:a09a :: npm grandiol / S i1.0.9007199254740993
+want grandiol 1.0.9007199254740992 NOT
+
+case boundary-10 positive
+note Strict SemVer sets no upper bound for numbers, so ...992 is one patch below the fixed ...993.
+root grandiol@^1.0.0
+lock grandiol@^1.0.0 => 1.0.9007199254740992
+adv G:a10a C:01101 :: npm grandiol / S i0 f1.0.9007199254740993
+want grandiol 1.0.9007199254740992 AFF C:01101,G:a10a
+
+case eventorder-08 benign
+note After sorting, the range opens at beta.2, and alpha.9 is still before it.
+root carvost@2.0.0-alpha.9
+lock carvost@2.0.0-alpha.9 => 2.0.0-alpha.9
+adv G:c08a :: npm carvost / S f2.0.0 i2.0.0-beta.2
+want carvost 2.0.0-alpha.9 NOT
+
+case multirange-09 benign
+note A SEMVER range and an ECOSYSTEM range both end before the version.
+root hestrun@^1.0.0
+lock hestrun@^1.0.0 => 1.4.0
+adv G:d09a C:04091 :: npm hestrun / S i1.0.0 f1.2.0 / E i1.0.0 f1.4.0 / S i1.4.1
+want hestrun 1.4.0 NOT
+
+case limit-08 benign
+note The limit is a prerelease and is exclusive like any other limit.
+root gorbinet@2.0.0-beta.1
+lock gorbinet@2.0.0-beta.1 => 2.0.0-beta.1
+adv G:e08a :: npm gorbinet / S i1.0.0 x2.0.0-beta.1
+want gorbinet 2.0.0-beta.1 NOT
+
+case lastaffected-08 benign
+note One range ends at a last affected version and the other starts after the installed version.
+root yarrowel@^0.9.0
+lock yarrowel@^0.9.0 => 0.9.10
+adv G:f08a :: npm yarrowel / S i0 l0.9.9 / S i0.10.0 l0.12.0
+want yarrowel 0.9.10 NOT
+
+case versionlist-07 benign
+note The list names only prereleases of the installed release, and the range opens after it.
+root ninquel@^1.0.0
+lock ninquel@^1.0.0 => 1.3.0
+adv G:g07a :: npm ninquel / S i1.3.1 f1.4.0 / V 1.3.0-rc.1 1.3.0-rc.2
+want ninquel 1.3.0 NOT
+
+case multiversion-08 benign
+note Three installed versions all lie outside the three ranges.
+root torvask@^3.0.0 ;; klemmer@^1.0.0 ;; sprindle@^1.0.0
+lock klemmer@^1.0.0 => 1.0.0 -> torvask@^1.0.0
+lock sprindle@^1.0.0 => 1.0.0 -> torvask@^2.0.0
+lock torvask@^1.0.0 => 1.9.0
+lock torvask@^2.0.0 => 2.5.0
+lock torvask@^3.0.0 => 3.0.0
+adv G:i08a C:09081 :: npm torvask / S i1.0.0 f1.9.0 / S i2.0.0 l2.4.9 / S i3.0.1
+want torvask 1.9.0 NOT
+want torvask 2.5.0 NOT
+want torvask 3.0.0 NOT
+want klemmer 1.0.0 NOT
+want sprindle 1.0.0 NOT
+
+case npmalias-09 benign
+note The affected version is installed only under an alias name, while the real package behind it is another one.
+root tarnip@^2.0.0 ;; bramling@^1.0.0
+lock bramling@^1.0.0 => 1.0.0 -> tarnip@npm:tarnip-next@^1.0.0
+lock tarnip@^2.0.0 => 2.1.0
+lock tarnip@npm:tarnip-next@^1.0.0 => 1.4.0
+adv G:j09a :: npm tarnip / S i1.0.0 f2.1.0
+want tarnip 2.1.0 NOT
+want tarnip-next 1.4.0 NOT
+want bramling 1.0.0 NOT
+
+case npmalias-10 positive
+note An alias in a nested dependency with a dist-tag still leads to the real package.
+root bramling@^1.0.0
+lock bramling@^1.0.0 => 1.0.0 -> tarnip-edge@npm:tarnip@next
+lock tarnip-edge@npm:tarnip@next => 5.0.0-next.1
+adv G:j10a C:10101 :: npm tarnip / E i5.0.0-alpha.1 f5.0.0
+want bramling 1.0.0 NOT
+want tarnip 5.0.0-next.1 AFF C:10101,G:j10a
+
+case nearname-06 benign
+note A scope joined with a hyphen or a swapped scope and name is another package.
+root @snarf/fle@^1.0.0
+lock @snarf/fle@^1.0.0 => 1.0.0
+adv G:l06a :: npm snarf-fle / S i0
+adv G:l06b :: npm @fle/snarf / S i0
+adv G:l06c :: npm @snarf/fle-core / S i0
+want @snarf/fle 1.0.0 NOT
+
+case merged-06 incomplete
+note Two patterns share one entry whose version is not strict SemVer, which is one component with a gap.
+root corvath@^1.2.0 ;; elmstep@^1.0.0
+lock corvath@^1.0.0 ;; corvath@^1.2.0 => 1.2.8.1
+lock elmstep@^1.0.0 => 1.0.0 -> corvath@^1.0.0
+adv G:m06a :: npm corvath / S i0 f1.0.0
+want corvath null UNR raw=1.2.8.1 gap
+want elmstep 1.0.0 NOT
+
+case nested-07 benign
+note A deep diamond ends in one shared package whose version is exactly the fixed one.
+root ambrel@^1.0.0
+lock ambrel@^1.0.0 => 1.0.0 -> birchet@^1.0.0 ;; cindrel@^1.0.0
+lock birchet@^1.0.0 => 1.1.0 -> dovrin@^0.1.0
+lock cindrel@^1.0.0 => 1.2.0 -> dovrin@~0.1.3
+lock dovrin@^0.1.0 ;; dovrin@~0.1.3 => 0.1.5
+adv G:n07a C:14071 :: npm dovrin / S i0 f0.1.5
+want ambrel 1.0.0 NOT
+want birchet 1.1.0 NOT
+want cindrel 1.2.0 NOT
+want dovrin 0.1.5 NOT
+
+case ecosystem-06 incomplete
+note No npm record names the git package, but it is still a component that npm records cannot describe.
+root murklow@git+https://git.example.invalid/pond/murklow.git ;; newtly@^1.0.0
+lock murklow@git+https://git.example.invalid/pond/murklow.git => 1.0.0 @@ git+https://git.example.invalid/pond/murklow.git#0303030303030303030303030303030303030303
+lock newtly@^1.0.0 => 1.0.0
+adv G:p06a :: PyPI murklow / E i0
+want murklow 1.0.0 UNR src=git gap
+want newtly 1.0.0 NOT
+
+case multipackage-07 benign
+note None of the packages that the record names is installed.
+root jorvell-lite@^1.0.0
+lock jorvell-lite@^1.0.0 => 1.4.0
+adv G:q07a C:17071 :: npm jorvell / S i0 :: npm jorvell-dom / S i0 :: npm jorvell-server / S i0
+want jorvell-lite 1.4.0 NOT
+
+case withdrawn-07 benign
+note The record that covers the version is withdrawn, and the live record with the same alias does not match.
+root ablinet@^1.0.0
+lock ablinet@^1.0.0 => 1.0.0
+adv G:r07a C:18071 wd=2025-08-08T08:08:08Z :: npm ablinet / S i0
+adv G:r07b C:18071 :: npm ablinet / S i1.0.1 f1.0.2
+want ablinet 1.0.0 NOT
+
+case bigproject-08 benign
+note Ten components with an optional dependency, a cycle and two records that only name packages outside the project.
+root thistlewick@^1.0.0 ;; @moor/heath@~2.3.0 ;; gorsely@1.x || 2.x
+opt peatland-x@^0.0.3
+lock @moor/heath@~2.3.0 => 2.3.9 -> @moor/ling@^2.0.0
+lock @moor/ling@^2.0.0 => 2.0.0 -> @moor/heath@~2.3.0 ;; ?tussocky@^1.0.0
+lock curlewin@^1.0.0 => 1.0.1
+lock curlewin@^2.0.0 => 2.0.0
+lock gorsely@1.x || 2.x => 2.9.0 -> curlewin@^1.0.0
+lock peatland-x@^0.0.3 => 0.0.3
+lock sundewry@>=0.5.0 => 1.0.0
+lock thistlewick@^1.0.0 => 1.12.0 -> curlewin@^2.0.0 ;; sundewry@>=0.5.0 ;; wheatearl@~0.7.1
+lock tussocky@^1.0.0 => 1.0.0
+lock wheatearl@~0.7.1 => 0.7.1
+adv G:y08a C:25081 :: npm curlewin / S i1.0.2 f2.0.0
+adv G:y08b C:25082 :: npm thistlewick / S i1.2.0 f1.12.0
+adv G:y08c :: npm heath / S i0 :: npm ling / S i0
+adv G:y08d :: npm @moor/heath / S i2.3.10 :: Maven @moor/ling / E i0
+adv G:y08e :: npm peatland-x / S i0 l0.0.2 / S i0.0.4
+adv G:y08f :: npm sundewry / V 0.5.0 1.0.0-rc.1
+want @moor/heath 2.3.9 NOT
+want @moor/ling 2.0.0 NOT
+want curlewin 1.0.1 NOT
+want curlewin 2.0.0 NOT
+want gorsely 2.9.0 NOT
+want peatland-x 0.0.3 NOT
+want sundewry 1.0.0 NOT
+want thistlewick 1.12.0 NOT
+want tussocky 1.0.0 NOT
+want wheatearl 0.7.1 NOT
