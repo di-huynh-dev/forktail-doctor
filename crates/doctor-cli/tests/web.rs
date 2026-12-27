@@ -245,7 +245,7 @@ fn the_page_shows_the_latest_results_with_their_history() {
     assert_eq!(
         history[0]["changes"],
         json!({"new": 1, "reopened": 1, "still_reported": 1, "absent_in_comparable": 0,
-            "resolved": 0, "no_longer_reported": 0})
+            "resolved": 0, "no_longer_reported": 0, "data_changed": 0})
     );
     assert_eq!(history[1]["changes"]["absent_in_comparable"], 1);
     assert_eq!(history[1]["changes"]["resolved"], 1);

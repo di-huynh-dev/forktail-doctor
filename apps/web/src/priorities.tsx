@@ -18,6 +18,8 @@ import {
   label,
   levels,
   link,
+  savedText,
+  savedTone,
   severityOrder,
   stepTitle,
   time,
@@ -89,7 +91,12 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
               {!p.reported ? (
                 <Badge>No evidence</Badge>
               ) : !total(p.reported) ? (
-                <Badge>0 reported</Badge>
+                <a
+                  href={link("coverage", p.id)}
+                  aria-label={`0 reported in ${p.name}, see the evidence`}
+                >
+                  <Badge>0 reported</Badge>
+                </a>
               ) : (
                 levels.map((k) =>
                   p.reported?.[k] ? (
@@ -102,6 +109,17 @@ export function Projects({ projects }: { projects: ProjectSummary[] }) {
                 )
               )}
               {!!p.set_aside && <Badge>{p.set_aside} set aside</Badge>}
+              {p.saved.map((check) => (
+                <a
+                  key={check.scope}
+                  href={link("coverage", p.id, {
+                    category: "dependencies",
+                    ...(check.details && { run: check.details.run_id }),
+                  })}
+                >
+                  <Badge tone={savedTone(check.state)}>{savedText(check)}</Badge>
+                </a>
+              ))}
             </div>
             <a className="action" href={link("fixes", p.id)}>
               Fix Center <ArrowRight />

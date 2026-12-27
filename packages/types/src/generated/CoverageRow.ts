@@ -6,4 +6,4 @@ import type { Freshness } from "./Freshness";
 import type { Origin } from "./Origin";
 import type { Reason } from "./Reason";
 
-export type CoverageRow = { category: Category, tool: string | null, scope: string | null, state: CoverageState, data: AdvisoryData | null, data_freshness: Freshness | null, data_gaps: Array<Reason>, next_actions: Array<string>, detail: string | null, checked: number | null, skipped: number | null, at: string | null, is_old: boolean, origin: Origin | null, scope_state: CoverageState | null, scope_note: string | null, scope_reasons: Array<Reason>, };
+export type CoverageRow = { run_id: string | null, category: Category, tool: string | null, scope: string | null, state: CoverageState, data: AdvisoryData | null, data_freshness: Freshness | null, data_gaps: Array<Reason>, next_actions: Array<string>, detail: string | null, checked: number | null, skipped: number | null, at: string | null, is_old: boolean, origin: Origin | null, scope_state: CoverageState | null, scope_note: string | null, scope_reasons: Array<Reason>, };

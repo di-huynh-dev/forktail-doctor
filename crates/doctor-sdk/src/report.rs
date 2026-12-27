@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::live::Live;
+use super::{live::Live, saved::saved_checks};
 use crate::{
     Changes, CountedReport, CoverageRow, CoverageState, Event, FindingRow, FindingStatus, Project,
     ProjectList, ProjectSummary, Report,
@@ -67,6 +67,7 @@ pub fn projects(store: &Store, now: Timestamp) -> Result<ProjectList> {
             set_aside: is_known.then(set_aside),
             counted: latest.iter().map(CountedReport::of).collect(),
             coverage: coverage(&latest, scan, &superseded, now, &live),
+            saved: saved_checks(store, &project.id, &latest, &live.policy, now)?,
             id: project.id.as_str().into(),
             name: project.name.to_string(),
         });
@@ -87,6 +88,7 @@ impl CountedReport {
     fn of(evidence: &Evidence) -> Self {
         let run = evidence.run();
         Self {
+            run_id: run.id.as_str().into(),
             tool: run.producer.name.to_string(),
             scope: run.scope.to_string(),
             at: run.ordered_at(),
@@ -132,6 +134,10 @@ fn look_back(runs: &[Evidence], scans: &[ScanRecord], earlier: &Earlier) -> Past
                         Change::AbsentFromComparable => {
                             changes.absent_in_comparable += 1;
                             changes.resolved += 1;
+                        }
+                        Change::NoLongerMatched => {
+                            changes.no_longer_reported += 1;
+                            changes.data_changed += 1;
                         }
                         _ => changes.no_longer_reported += 1,
                     }
@@ -213,6 +219,7 @@ fn row(
         check.state
     };
     CoverageRow {
+        run_id: run.map(|run| run.id.as_str().into()),
         category: check.category,
         tool: check.tool.clone(),
         scope: Some(check.scope.clone()),
@@ -240,6 +247,7 @@ fn row(
 impl CoverageRow {
     pub(super) fn missing(category: Category, scope: Option<&str>, detail: &str) -> Self {
         Self {
+            run_id: None,
             category,
             scope: scope.map(str::to_owned),
             state: CoverageState::Scan(ScanState::NotScanned),
@@ -562,6 +570,8 @@ pub fn project(store: &Store, id: &str, now: Timestamp) -> Result<Report> {
         counted: latest.iter().map(CountedReport::of).collect(),
         steps: plan(open.iter().copied(), &context_of(&latest, &scans)),
         coverage: coverage(&latest, newest_scan, &superseded, now, &live),
+        saved: saved_checks(store, &project.id, &latest, &live.policy, now)?,
+        monitoring: store.monitoring(&project.id, now, live.policy.max_age())?,
         assessment: live.assessment,
         coverage_policy: live.policy,
         gate: live.gate,

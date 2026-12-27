@@ -1,14 +1,17 @@
 use std::{fs, path::PathBuf};
 
 use doctor_core::{
+    assessment::ExpectedUnit,
+    identity::sha256_hex,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
-    input::{Limits, read_report},
+    input::{Limits, ReportBytes, read_report},
     model::{AdvisoryData, Category, Provenance},
-    store::Store,
+    store::{NewAssessment, Store},
     text::SafeText,
+    yarn_lock::YarnLock,
 };
 use forktail_doctor_sdk::{
-    Change, Choice, Disposition, Doctor, Error, FindingStatus, Report, ScanState,
+    AssessmentState, Change, Choice, Disposition, Doctor, Error, FindingStatus, Report, ScanState,
 };
 use jiff::{SignedDuration, Timestamp};
 
@@ -388,4 +391,86 @@ fn a_count_names_every_report_it_adds_up() {
         ];
         assert_eq!(parts, expected);
     }
+}
+
+impl Desk {
+    fn read(&self, text: &str) -> ReportBytes {
+        let path = self.folder.path().join("input");
+        fs::write(&path, text).unwrap();
+        read_report(&path, &Limits::DEFAULT).unwrap()
+    }
+
+    fn assess(&mut self, records: &str, published: Option<Timestamp>, now: Timestamp) {
+        let published = published.map_or("null".into(), |time| format!("\"{time}\""));
+        let info = format!(
+            r#"{{"schema_version": 1, "source": "local", "format": "osv-json", "ecosystem": "npm",
+                "sha256": "{}", "complete": true, "published_at": {published}}}"#,
+            sha256_hex(records.as_bytes())
+        );
+        let (info, content) = (self.read(&info), self.read(records));
+        let accepted = self.store.accept_advisories(Ok(info), Ok(content), now);
+        let (snapshot, _) = accepted.unwrap();
+        let lock = self.read("# yarn lockfile v1\n\n\nleft@^1.0.0:\n  version \"1.5.0\"\n");
+        let manifest = self.read(r#"{"dependencies": {"left": "^1.0.0"}}"#);
+        let inventory = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT).unwrap();
+        let project = Store::describe_project(&self.app()).unwrap();
+        let new = NewAssessment {
+            scope: "web",
+            revision: None,
+            inventory: &inventory,
+            snapshot: &snapshot,
+            is_reassessment: false,
+            now,
+        };
+        self.store.save_assessment(&project, &new).unwrap();
+    }
+
+    fn allow(&mut self, scopes: &[&str], now: Timestamp) {
+        let units = scopes.iter().map(|scope| ExpectedUnit {
+            allows_assessment: true,
+            ..ExpectedUnit::new(Category::Dependencies, scope, None).unwrap()
+        });
+        let project = Store::describe_project(&self.app()).unwrap();
+        self.store
+            .set_scope(&project, units.collect(), now)
+            .unwrap();
+    }
+}
+
+#[test]
+fn saved_assessments_keep_missing_evidence_apart_from_zero_findings() {
+    let ago = |hours| Timestamp::now() - SignedDuration::from_hours(hours);
+    let mut desk = Desk::new();
+    desk.allow(&["web", "admin"], ago(60));
+    let state = |desk: &Desk| {
+        let report = desk.report();
+        let states = report.saved.iter().map(|check| {
+            let affected = check.details.as_ref().map(|found| found.counts.affected);
+            (check.scope.clone(), check.state, affected)
+        });
+        states.collect::<Vec<_>>()
+    };
+    let missing = ("admin".to_string(), AssessmentState::Unavailable, None);
+    let web = |state, affected| vec![missing.clone(), ("web".to_string(), state, affected)];
+    assert_eq!(state(&desk), web(AssessmentState::Unavailable, None));
+    desk.assess("[]", Some(ago(50)), ago(49));
+    assert_eq!(state(&desk), web(AssessmentState::Stale, Some(0)));
+    desk.assess("[ ]", None, ago(2));
+    assert_eq!(state(&desk), web(AssessmentState::UnknownAge, Some(0)));
+    let record = r#"[{"id": "GHSA-aaaa-bbbb-0001", "affected": [{"package": {"ecosystem": "npm",
+        "name": "left"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]}]}]"#;
+    desk.assess(record, Some(ago(1)), ago(0));
+    assert_eq!(state(&desk), web(AssessmentState::Fresh, Some(1)));
+    let report = desk.report();
+    let run = &report.saved[1].details.as_ref().unwrap().run_id;
+    assert_eq!(&report.counted[0].run_id, run);
+    assert!(
+        report
+            .coverage
+            .iter()
+            .any(|row| row.run_id.as_ref() == Some(run))
+    );
+    assert_eq!(report.findings.len(), 1);
+    let list = desk.doctor().projects().unwrap();
+    assert_eq!(list.projects[0].saved.len(), 2);
 }

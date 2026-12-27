@@ -1,3 +1,4 @@
+export type { AssessmentState } from "./generated/AssessmentState";
 export type { Category } from "./generated/Category";
 export type { Changes } from "./generated/Changes";
 export type { CountedReport } from "./generated/CountedReport";
@@ -5,8 +6,12 @@ export type { Counts } from "./generated/Counts";
 export type { CoverageRow } from "./generated/CoverageRow";
 export type { Event as CheckEvent } from "./generated/Event";
 export type { FindingRow } from "./generated/FindingRow";
+export type { Monitoring } from "./generated/Monitoring";
+export type { OutcomeCounts } from "./generated/OutcomeCounts";
 export type { ProjectList } from "./generated/ProjectList";
 export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { Report } from "./generated/Report";
+export type { SavedCheck } from "./generated/SavedCheck";
 export type { Severity } from "./generated/Severity";
 export type { Step } from "./generated/Step";
+export type { Transition } from "./generated/Transition";

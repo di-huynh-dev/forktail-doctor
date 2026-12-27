@@ -1575,6 +1575,31 @@ mod tests {
     }
 
     #[test]
+    fn a_database_from_before_assessments_opens_without_made_up_history() {
+        let desk = desk();
+        let project = &desk.project.id;
+        let mut store = Store::open_with(&desk.data, &migrations::MIGRATIONS[..7]).unwrap();
+        let day = "2026-01-02T00:00:00Z";
+        let saved = save(&mut store, &desk, &sarif(day, &["9.1"]), day);
+        let before = store.load_run(project, &saved.run_ids[0]).unwrap();
+        drop(store);
+        let store = Store::open(&desk.data).unwrap();
+        assert_eq!(store.load_run(project, &saved.run_ids[0]).unwrap(), before);
+        assert_eq!(before.compared(), None);
+        assert_eq!(store.assessed_scopes(project).unwrap(), [""; 0]);
+        assert_eq!(store.latest_assessment(project, "project").unwrap(), None);
+        let now: Timestamp = "2026-01-03T00:00:00Z".parse().unwrap();
+        let day = jiff::SignedDuration::from_hours(24);
+        assert_eq!(store.monitoring(project, now, day).unwrap(), []);
+        assert!(store.feeds(now, day).unwrap().is_empty());
+        let backups = desk.data.read_dir().unwrap().filter(|file| {
+            let name = file.as_ref().unwrap().file_name();
+            name.to_string_lossy().ends_with(".v7.bak")
+        });
+        assert_eq!(backups.count(), 1);
+    }
+
+    #[test]
     fn records_from_before_the_upgrade_stay_readable_and_unverified() {
         let desk = desk();
         let project = &desk.project;

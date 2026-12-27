@@ -3,6 +3,7 @@
 //! Use a blocking worker when calling from an async desktop application.
 mod live;
 mod report;
+mod saved;
 #[cfg(feature = "scan")]
 mod scan;
 mod types;
@@ -10,12 +11,19 @@ mod types;
 pub use doctor_core::{
     Error, Result,
     assessment::{Assessment, Freshness, ScopeCoverage, UnitResult, UnitState, UnitTotals},
+    data_info::DataAge,
+    detect::Excluded,
     evidence::Counts,
-    model::{AdvisoryData, Category, DependencyUse, Disposition, FindingId, Origin, Severity},
+    feed::{Attempt, AttemptOutcome},
+    model::{
+        AdvisoryData, Category, DependencyUse, Disposition, FindingId, Origin, Provenance, Severity,
+    },
     plan::{Step, StepKind, Target, TargetSource},
     policy::Policy,
-    review::{Change, Reason, Verdict},
+    review::{Cause, Change, Reason, Verdict},
+    saved::{ChangedInput, DataEvent, Delays, Outcome, OutcomeCounts, Transition},
     scan::ScanState,
+    store::Monitoring,
 };
 use doctor_core::{
     model::ProjectId,

@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AdvisoryData, Assessment, Category, Change, Counts, DependencyUse, Disposition, FindingId,
-    Freshness, Origin, Policy, Reason, ScanState, Severity, Step, Verdict,
+    AdvisoryData, Assessment, Attempt, Category, Change, ChangedInput, Counts, DataAge, Delays,
+    DependencyUse, Disposition, Excluded, FindingId, Freshness, Monitoring, Origin, Outcome,
+    OutcomeCounts, Policy, Provenance, Reason, ScanState, Severity, Step, Transition, Verdict,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -22,6 +23,7 @@ pub struct ProjectSummary {
     pub set_aside: Option<usize>,
     pub counted: Vec<CountedReport>,
     pub coverage: Vec<CoverageRow>,
+    pub saved: Vec<SavedCheck>,
     pub id: String,
     pub name: String,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
@@ -53,6 +55,8 @@ pub struct Report {
     pub assessment: Assessment,
     pub coverage_policy: Policy,
     pub gate: Option<Gate>,
+    pub saved: Vec<SavedCheck>,
+    pub monitoring: Vec<Monitoring>,
     pub history: Vec<Event>,
     pub history_is_shortened: bool,
     pub findings: Vec<FindingRow>,
@@ -76,11 +80,13 @@ pub struct Changes {
     pub absent_in_comparable: usize,
     pub resolved: usize,
     pub no_longer_reported: usize,
+    pub data_changed: usize,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Serialize)]
 pub struct CountedReport {
+    pub run_id: String,
     pub tool: String,
     pub scope: String,
     #[cfg_attr(feature = "bindings", ts(type = "string"))]
@@ -115,6 +121,7 @@ pub enum CoverageState {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[derive(Debug, Serialize)]
 pub struct CoverageRow {
+    pub run_id: Option<String>,
     pub category: Category,
     pub tool: Option<String>,
     pub scope: Option<String>,
@@ -175,4 +182,54 @@ pub struct FindingRow {
     pub change: Option<Change>,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
     pub first_reported: Option<Timestamp>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssessmentState {
+    Fresh,
+    Stale,
+    UnknownAge,
+    Incomplete,
+    Unavailable,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct SavedCheck {
+    pub scope: String,
+    pub state: AssessmentState,
+    pub is_enabled: bool,
+    pub reasons: Vec<Reason>,
+    pub next_actions: Vec<&'static str>,
+    pub details: Option<SavedDetails>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Serialize)]
+pub struct SavedDetails {
+    pub run_id: String,
+    #[cfg_attr(feature = "bindings", ts(type = "string"))]
+    pub assessed_at: Timestamp,
+    pub is_reassessment: bool,
+    pub revision: Option<String>,
+    pub matcher: String,
+    pub source: String,
+    pub snapshot_id: String,
+    pub is_current_snapshot: bool,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub published_at: Option<Timestamp>,
+    #[cfg_attr(feature = "bindings", ts(type = "string"))]
+    pub acquired_at: Timestamp,
+    pub metadata: Provenance,
+    pub is_complete_snapshot: bool,
+    pub age: DataAge,
+    pub delays: Delays,
+    pub counts: OutcomeCounts,
+    pub excluded: Excluded,
+    pub unresolved: Vec<Outcome>,
+    pub changed_inputs: Vec<ChangedInput>,
+    pub transitions: Vec<Transition>,
+    pub last_failed_refresh: Option<Attempt>,
 }

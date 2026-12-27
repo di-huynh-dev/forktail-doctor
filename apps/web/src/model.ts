@@ -1,12 +1,16 @@
 import type {
+  AssessmentState,
   Category,
   Changes,
   CountedReport,
   Counts,
   CoverageRow,
   FindingRow,
+  OutcomeCounts,
+  SavedCheck,
   Severity,
   Step,
+  Transition,
 } from "@doctor/types";
 export const levels: Severity[] = ["critical", "high", "medium", "low", "info", "unknown"];
 export const categories: Record<Category, string> = {
@@ -27,10 +31,12 @@ const labels: Record<string, string> = {
   unconfirmed: "Checked, not confirmed",
   incomplete: "Partly checked",
   not_evaluated: "Outside policy",
+  unknown_age: "Unknown data age",
+  unavailable: "Not assessed",
 };
 export function label(value: string) {
-  if (Object.hasOwn(labels, value)) return labels[value];
-  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+  const known = Object.hasOwn(labels, value) ? labels[value] : undefined;
+  return known ?? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
 }
 export const time = (at?: string | null) =>
   at
@@ -72,8 +78,56 @@ export const changeText = (changes: Changes) =>
     `${changes.reopened} reopened`,
     `${changes.still_reported} still reported`,
     `${changes.absent_in_comparable} absent in a comparable report`,
-    `${changes.no_longer_reported} absent, not comparable`,
+    `${changes.no_longer_reported - changes.data_changed} absent, not comparable`,
+    changes.data_changed > 0 && `${changes.data_changed} gone because advisory data changed`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+export const timeOr = (at: string | null) => (at ? time(at) : "unknown");
+export const hours = (value: number | null) =>
+  value === null ? "unknown" : `${value} ${value === 1 ? "hour" : "hours"}`;
+export function span(seconds: number | null) {
+  if (seconds === null) return "unknown";
+  const minutes = Math.round(seconds / 60);
+  return minutes < 120 ? `${minutes} min` : hours(Math.round(minutes / 60));
+}
+export const outcomeText = (counts: OutcomeCounts) =>
+  [
+    `${counts.assessed} of ${counts.components} packages compared`,
+    `${counts.affected} affected`,
+    `${counts.not_affected} not affected`,
+    `${counts.unresolved} not compared`,
   ].join(" · ");
+export const savedTone = (state: AssessmentState) =>
+  state === "fresh" ? "ok" : state === "unavailable" ? "muted" : "medium";
+export const savedText = (check: SavedCheck) =>
+  [
+    check.scope,
+    label(check.state),
+    check.details ? `${check.details.counts.affected} affected` : "No result",
+  ].join(" · ");
+const dataEvents = {
+  added: "The advisory is new in the data",
+  corrected: "The advisory was corrected in the data",
+  withdrawn: "The advisory was withdrawn. This is not a fix",
+  omitted: "The advisory is missing from the newer data. This is not a fix",
+};
+const changeNames: Record<string, string> = {
+  no_longer_matched: "No longer matched",
+  absent_from_comparable: "Package no longer affected",
+  unverified: "Not confirmed",
+};
+export const transitionText = (change: Transition) =>
+  [
+    changeNames[change.change] ?? label(change.change),
+    [change.package?.text, change.version?.text].filter(Boolean).join(" "),
+    change.title.text,
+  ].join(" · ");
+export function causeText(change: Transition) {
+  if (change.data_event) return dataEvents[change.data_event];
+  const names = change.causes.map((cause) => label(cause).toLowerCase());
+  return names.length ? `Changed by ${names.join(" and ")}` : "";
+}
 export function stepTitle(step: Step) {
   const subject = [step.subject, step.installed].filter(Boolean).join(" ");
   if (step.kind === "update_package") {

@@ -1,16 +1,19 @@
 import { httpClient } from "@doctor/api-client";
-import type { Changes, CoverageRow, FindingRow, Step } from "@doctor/types";
+import type { Changes, CoverageRow, FindingRow, SavedCheck, Step, Transition } from "@doctor/types";
 import { expect, it } from "vitest";
 import {
   actionKey,
   belongsToStep,
+  causeText,
   changeText,
   coverageLabel,
   gap,
   gapTexts,
   link,
   reportText,
+  savedText,
   severityOrder,
+  span,
   time,
 } from "./model";
 
@@ -80,7 +83,7 @@ it("ranks reported severity before volume and keeps missing evidence distinct", 
 });
 it("names every report behind a count, also one that did not finish", () => {
   const at = "2026-01-02T00:00:00Z";
-  const report = { tool: "Semgrep", scope: "web", at };
+  const report = { run_id: "run-1", tool: "Semgrep", scope: "web", at };
   expect(reportText({ ...report, state: "checked" })).toBe(`Semgrep, web, ${time(at)}`);
   expect(reportText({ ...report, state: "failed" })).toBe(`Semgrep, web, ${time(at)}, Failed`);
   expect(reportText({ ...report, state: "incomplete" })).toBe(
@@ -113,8 +116,26 @@ it("never describes an absent finding as fixed or resolved", () => {
     absent_in_comparable: 3,
     resolved: 3,
     no_longer_reported: 4,
+    data_changed: 0,
   };
   expect(changeText(changes)).toBe(
     "1 new · 0 reopened · 2 still reported · 3 absent in a comparable report · 4 absent, not comparable",
   );
+});
+it("says when advisory data and not a fix made a finding go away", () => {
+  const changes = { new: 0, reopened: 0, still_reported: 0, absent_in_comparable: 0, resolved: 0 };
+  expect(changeText({ ...changes, no_longer_reported: 3, data_changed: 2 })).toMatch(
+    /1 absent, not comparable · 2 gone because advisory data changed$/,
+  );
+  const change = { change: "no_longer_matched", causes: ["advisory_data"] } as Transition;
+  expect(causeText({ ...change, data_event: "withdrawn" })).toContain("not a fix");
+  expect(causeText({ ...change, data_event: "omitted" })).toContain("not a fix");
+  expect(causeText({ ...change, causes: ["inventory"], data_event: null })).toBe("Changed by inventory");
+});
+it("keeps a missing assessment apart from a zero result and unknown times apart from zero", () => {
+  const check = { scope: "web", state: "unavailable", details: null } as SavedCheck;
+  expect(savedText(check)).toBe("web · Not assessed · No result");
+  const details = { counts: { affected: 0 } } as SavedCheck["details"];
+  expect(savedText({ ...check, state: "stale", details })).toBe("web · Stale · 0 affected");
+  expect([null, 0, 3600, 7200 * 2].map(span)).toEqual(["unknown", "0 min", "60 min", "4 hours"]);
 });

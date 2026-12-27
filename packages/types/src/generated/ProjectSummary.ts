@@ -2,5 +2,6 @@
 import type { CountedReport } from "./CountedReport";
 import type { Counts } from "./Counts";
 import type { CoverageRow } from "./CoverageRow";
+import type { SavedCheck } from "./SavedCheck";
 
-export type ProjectSummary = { reported: Counts | null, set_aside: number | null, counted: Array<CountedReport>, coverage: Array<CoverageRow>, id: string, name: string, checked_at: string | null, };
+export type ProjectSummary = { reported: Counts | null, set_aside: number | null, counted: Array<CountedReport>, coverage: Array<CoverageRow>, saved: Array<SavedCheck>, id: string, name: string, checked_at: string | null, };

@@ -11,7 +11,7 @@ import {
   Layers,
   Server,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Basis } from "./basis";
 import {
   actionKey,
@@ -30,6 +30,7 @@ import {
   time,
   total,
 } from "./model";
+import { MonitoringPanel, SavedAssessments } from "./saved";
 
 const icons = {
   dependencies: Boxes,
@@ -97,7 +98,7 @@ function Distribution({ report }: Props) {
       </div>
       <footer>
         {report.set_aside} set aside · {report.findings.length} findings in latest reports
-        <Basis counted={report.counted} coverage={report.coverage} />
+        <Basis counted={report.counted} coverage={report.coverage} project={report.project.id} />
       </footer>
     </Panel>
   );
@@ -278,7 +279,12 @@ export function Overview({ report }: Props) {
 export function Coverage({ report, query }: Props & { query?: string }) {
   const { assessment, gate, coverage_policy: policy } = report;
   const areas = [...new Set(report.coverage.map((r) => r.category))];
-  const requested = new URLSearchParams(query).get("category");
+  const params = new URLSearchParams(query);
+  const requested = params.get("category");
+  const run = params.get("run");
+  useEffect(() => {
+    if (run) document.querySelector(".check[aria-current]")?.scrollIntoView({ block: "center" });
+  }, [run]);
   const area = areas.find((a) => a === requested) ?? "";
   const rows = report.coverage.filter((r) => !area || area === r.category);
   return (
@@ -316,6 +322,12 @@ export function Coverage({ report, query }: Props & { query?: string }) {
               ))}
         </div>
       </Panel>
+      {(!area || area === "dependencies") && (
+        <>
+          <SavedAssessments checks={report.saved} run={run} />
+          <MonitoringPanel items={report.monitoring} />
+        </>
+      )}
       <Panel
         title="Checks"
         action={

@@ -7,7 +7,9 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { ProjectList } from "@doctor/types";
 
-export async function sandbox() {
+type Run = (...args: string[]) => unknown;
+
+export async function sandbox(prepare?: (run: Run, root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), "doctor-web-"));
   const cli = resolve(
     "../../target/debug",
@@ -95,6 +97,7 @@ export async function sandbox() {
         ...common,
       );
     }
+    prepare?.(run, root);
     const server = spawn(cli, ["web", ...common], { stdio: ["ignore", "pipe", "inherit"] });
     child = server;
     const lines = createInterface({ input: server.stdout });

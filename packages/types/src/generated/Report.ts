@@ -6,8 +6,10 @@ import type { CoverageRow } from "./CoverageRow";
 import type { Event } from "./Event";
 import type { FindingRow } from "./FindingRow";
 import type { Gate } from "./Gate";
+import type { Monitoring } from "./Monitoring";
 import type { Policy } from "./Policy";
 import type { Project } from "./Project";
+import type { SavedCheck } from "./SavedCheck";
 import type { Step } from "./Step";
 
-export type Report = { schema_version: number, project: Project, checked_at: string | null, revision: string | null, has_uncommitted_changes: boolean | null, summary: { [key in string]: Counts | null }, set_aside: number, counted: Array<CountedReport>, steps: Array<Step>, coverage: Array<CoverageRow>, assessment: Assessment, coverage_policy: Policy, gate: Gate | null, history: Array<Event>, history_is_shortened: boolean, findings: Array<FindingRow>, };
+export type Report = { schema_version: number, project: Project, checked_at: string | null, revision: string | null, has_uncommitted_changes: boolean | null, summary: { [key in string]: Counts | null }, set_aside: number, counted: Array<CountedReport>, steps: Array<Step>, coverage: Array<CoverageRow>, assessment: Assessment, coverage_policy: Policy, gate: Gate | null, saved: Array<SavedCheck>, monitoring: Array<Monitoring>, history: Array<Event>, history_is_shortened: boolean, findings: Array<FindingRow>, };
