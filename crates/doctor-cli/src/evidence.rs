@@ -5,7 +5,7 @@ use doctor_core::{
     evidence::{Counts, Evidence, Warning},
     impact,
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
-    input::{Limits, read_report},
+    input::{Limits, ReportBytes, read_report},
     model::{
         Category, DependencyUse, Disposition, Finding, Origin, Revision, RevisionConfidence, RunId,
         Severity,
@@ -64,7 +64,10 @@ pub fn revision(value: &str) -> Result<Revision, Failure> {
         .map_err(|error| Failure::about("--revision", error))
 }
 
-fn read_lockfile(args: &Args) -> Result<Option<YarnLock>, Failure> {
+fn read_lockfile<T>(
+    args: &Args,
+    parse: fn(&ReportBytes, &ReportBytes, &Limits) -> doctor_core::Result<T>,
+) -> Result<Option<T>, Failure> {
     let manifest = args.path("--manifest")?;
     let Some(lockfile) = args.path("--lockfile")? else {
         return match manifest {
@@ -82,7 +85,7 @@ fn read_lockfile(args: &Args) -> Result<Option<YarnLock>, Failure> {
     let read = |path: &Path| {
         read_report(path, &Limits::DEFAULT).map_err(|e| Failure::about(&path.to_string_lossy(), e))
     };
-    YarnLock::parse(&read(&lockfile)?, &read(&manifest)?, &Limits::DEFAULT)
+    parse(&read(&lockfile)?, &read(&manifest)?, &Limits::DEFAULT)
         .map(Some)
         .map_err(|e| Failure::about("--lockfile", e))
 }
@@ -96,8 +99,8 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
         args.text("--scope")?
             .unwrap_or(doctor_core::import::DEFAULT_SCOPE),
     )?;
-    let lock =
-        read_lockfile(args)?.ok_or_else(|| Failure::usage("--lockfile is required".into()))?;
+    let lock = read_lockfile(args, YarnLock::parse)?
+        .ok_or_else(|| Failure::usage("--lockfile is required".into()))?;
     let inventory = lock.inventory();
     if format != "text" {
         let report = json!({
@@ -143,14 +146,15 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
 pub fn assess(args: &Args) -> Result<Outcome, Failure> {
     let as_json = wants_json(args, "--format")?;
     let missing = |name: &str| Failure::usage(format!("{name} is required"));
-    let lock = read_lockfile(args)?.ok_or_else(|| missing("--lockfile"))?;
+    let inventory =
+        read_lockfile(args, YarnLock::inventory_with_gaps)?.ok_or_else(|| missing("--lockfile"))?;
     let path = args
         .path("--advisories")?
         .ok_or_else(|| missing("--advisories"))?;
     let advisories = read_report(&path, &Limits::DEFAULT)
         .and_then(|bytes| AdvisorySet::parse(&bytes, &Limits::DEFAULT))
         .map_err(|error| Failure::about("--advisories", error))?;
-    let found = advisories.assess(lock.inventory());
+    let found = advisories.assess(&inventory);
     let code = match (found.affected > 0, found.has_gap()) {
         (true, _) => 3,
         (false, true) => 4,
@@ -234,7 +238,7 @@ pub fn import(args: &Args) -> Result<Outcome, Failure> {
         skipped: args.parsed("--skipped", "a whole number")?,
         confirm_complete: args.has("--confirm-complete"),
         attestation: None,
-        lockfile: read_lockfile(args)?.map(YarnLock::into_installed),
+        lockfile: read_lockfile(args, YarnLock::parse)?.map(YarnLock::into_installed),
         data: args
             .path("--data-info")?
             .map(|path| {

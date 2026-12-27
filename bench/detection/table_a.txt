@@ -1,0 +1,478 @@
+## boundaries
+P
+morvex@^1.2.0 => 1.2.3 := a
+a morvex i1.0.0 f1.2.4
+
+P
+tulgrin@~2.4.0 => 2.4.0 := a
+a tulgrin i2.4.0 f2.4.6
+
+P
+quenlo@^0.3.1 => 0.3.9 := a
+a quenlo i0 f0.3.10
+
+P
+brizzet@^1.9.0 => 1.9.12 := a
+a brizzet i1.2.0 f1.10.0
+
+P
+vantorp@>=3.0.0 <4.0.0 => 3.11.0 := a
+a vantorp i3.9.0 f3.12.0
+
+P
+olquist@1.0.0 => 1.0.0 := a
+fendrax@^2.0.0 => 2.0.1 := -
+a olquist i1.0.0 f1.0.1
+b fendrax i2.0.0 f2.0.1
+
+P
+pliskar@^10.0.0 => 10.0.0 := a
+a pliskar i9.0.0 f10.0.1
+
+P
+yombrel@0.0.1 => 0.0.1 := a
+a yombrel i0 f0.0.2
+
+P
+drusket@^4.17.0 => 4.17.20 := a b
+a drusket i4.0.0 f4.17.21
+b drusket i4.17.20 f4.18.0
+c drusket i4.17.21 f4.18.0
+
+P
+kelvorn@2.x => 2.99.99 := a
+a kelvorn i0 f3.0.0
+
+B
+morvex@^1.2.0 => 1.2.4 := -
+a morvex i1.0.0 f1.2.4
+
+B
+tulgrin@~2.4.0 => 2.4.9 := -
+a tulgrin i2.4.10 f2.4.12
+
+B
+quenlo@^0.3.1 => 0.3.10 := -
+a quenlo i0 f0.3.10
+b quenlo i0.3.11 f0.4.0
+
+B
+brizzet@^1.9.0 => 1.10.0 := -
+a brizzet i1.2.0 f1.9.3
+
+B
+vantorp@>=3.0.0 <4.0.0 => 3.12.0 := -
+a vantorp i3.9.0 f3.12.0
+b vantorp i3.12.1 f3.13.0
+
+B
+olquist@^1.0.0 => 1.0.1 := -
+fendrax@^2.0.0 => 2.0.0 := -
+a olquist i1.0.0 f1.0.1
+b fendrax i2.0.1 f2.1.0
+
+B
+pliskar@^9.0.0 => 9.9.9 := -
+a pliskar i10.0.0 f10.0.1
+
+B
+yombrel@~0.0.2 => 0.0.2 := -
+a yombrel i0 f0.0.2
+
+B
+drusket@^4.17.0 => 4.17.21 := -
+a drusket i4.0.0 f4.17.21
+b drusket i5.0.0 f5.0.3
+
+B
+kelvorn@3.x => 3.0.0 := -
+a kelvorn i0 f3.0.0
+b kelvorn i3.0.1
+
+## open-ended
+P
+snarpli@^5.0.0 => 5.6.7 := a
+a snarpli i5.0.0
+
+P
+wuntle@* => 88.0.1 := a
+a wuntle i0
+
+P
+grobnix@^0.0.3 => 0.0.3 := a
+a grobnix ECO i0
+
+P
+hexaril@^2.1.0 => 2.1.0 := a
+jindlow@^1.0.0 => 1.4.4 := -
+a hexaril i2.1.0
+b jindlow i1.4.5
+
+P
+ozmerit@^3.0.0 => 3.2.0 := a
+a ozmerit i0 f2.5.0 i3.2.0
+
+B
+snarpli@^4.0.0 => 4.99.0 := -
+a snarpli i5.0.0
+
+B
+hexaril@^2.0.0 => 2.0.99 := -
+a hexaril i2.1.0
+
+B
+ozmerit@^3.0.0 => 3.1.9 := -
+a ozmerit i0 f2.5.0 i3.2.0
+
+B
+wuntle@^1.0.0 => 1.0.0 := -
+a wuntle ECO i1.0.1
+
+## multiple-ranges
+P
+crellup@^2.0.0 => 2.3.0 := a
+a crellup i1.0.0 f1.8.2 i2.0.0 f2.3.1
+
+P
+crellup@^1.0.0 => 1.8.1 := a
+a crellup i1.0.0 f1.8.2 / i2.0.0 f2.3.1
+
+P
+thrundy@^3.1.0 => 3.1.4 := a
+a thrundy i0 f1.2.2 i2.0.0 f2.0.7 i3.0.0 f3.1.5
+
+P
+lopvane@~7.0.0 => 7.0.3 := a
+a lopvane i5.0.0 f5.4.1 // lopvane i6.0.0 f6.2.0 // lopvane i7.0.0 f7.0.4
+
+P
+morvex-http@^1.5.0 => 1.5.2 := a
+a morvex-http i1.0.0 f1.3.0 / ECO i1.5.0 f1.5.3
+
+P
+tulgrin-io@^4.0.0 => 4.4.0 := a
+quenlo-fs@^4.0.0 => 4.4.0 := -
+a tulgrin-io i3.0.0 f3.9.0 i4.0.0 f4.5.0 // quenlo-fs i3.0.0 f3.9.0 i4.0.0 f4.4.0
+
+P
+brizzet-core@^2.0.0 => 2.6.0 := a b
+a brizzet-core i1.0.0 f1.1.0 i2.6.0 f2.6.1
+b brizzet-core i2.0.0 f2.2.0 i2.5.0 f2.7.0
+
+B
+crellup@^1.8.0 => 1.8.2 := -
+a crellup i1.0.0 f1.8.2 i2.0.0 f2.3.1
+
+B
+crellup@^1.8.0 => 1.99.0 := -
+a crellup i1.0.0 f1.8.2 / i2.0.0 f2.3.1
+
+B
+thrundy@^2.0.7 => 2.8.0 := -
+a thrundy i0 f1.2.2 i2.0.0 f2.0.7 i3.0.0 f3.1.5
+
+B
+lopvane@^6.2.0 => 6.2.0 := -
+a lopvane i5.0.0 f5.4.1 // lopvane i6.0.0 f6.2.0 // lopvane i7.0.0 f7.0.4
+
+B
+morvex-http@~1.4.0 => 1.4.9 := -
+a morvex-http i1.0.0 f1.3.0 / ECO i1.5.0 f1.5.3
+
+B
+brizzet-core@~2.4.0 => 2.4.1 := -
+a brizzet-core i1.0.0 f1.1.0 i2.6.0 f2.6.1
+b brizzet-core i2.0.0 f2.2.0 i2.5.0 f2.7.0
+
+## out-of-order-events
+P
+fendrax-ui@^2.0.0 => 2.1.0 := a
+a fendrax-ui f2.1.1 i2.0.0
+
+P
+pliskar-log@^1.0.0 => 1.3.0 := a
+a pliskar-log i3.0.0 f3.0.5 f1.4.0 i1.0.0
+
+P
+yombrel-db@^10.0.0 => 10.0.2 := a
+a yombrel-db f10.0.3 f9.4.0 i10.0.0 i9.0.0
+
+P
+drusket-cli@^2.9.0 => 2.9.0 := a
+a drusket-cli f2.10.0 f2.2.0 i2.9.0 i0
+
+P
+kelvorn-net@^6.0.0 => 6.5.0 := a
+a kelvorn-net i6.0.0 i4.0.0 f4.1.0
+
+P
+snarpli-css@~1.0.0 => 1.0.9 := a
+a snarpli-css ECO f1.0.10 i1.0.2
+
+B
+fendrax-ui@^2.0.0 => 2.1.1 := -
+a fendrax-ui f2.1.1 i2.0.0
+
+B
+pliskar-log@^2.0.0 => 2.5.0 := -
+a pliskar-log i3.0.0 f3.0.5 f1.4.0 i1.0.0
+
+B
+yombrel-db@^9.4.0 => 9.10.0 := -
+a yombrel-db f10.0.3 f9.4.0 i10.0.0 i9.0.0
+
+B
+drusket-cli@^2.2.0 => 2.8.8 := -
+a drusket-cli f2.10.0 f2.2.0 i2.9.0 i0
+
+B
+kelvorn-net@^5.0.0 => 5.0.0 := -
+a kelvorn-net i6.0.0 i4.0.0 f4.1.0
+
+B
+snarpli-css@~1.0.0 => 1.0.10 := -
+a snarpli-css ECO f1.0.10 i1.0.2
+
+## prereleases
+P
+wuntle-kit@2.0.0-beta.1 => 2.0.0-beta.1 := a
+a wuntle-kit i1.0.0 f2.0.0
+
+P
+grobnix-dom@^1.0.0-rc.1 => 1.0.0-rc.2 := a
+a grobnix-dom i1.0.0-rc.2 f1.0.0-rc.10
+
+P
+hexaril-ast@1.0.0-alpha.beta => 1.0.0-alpha.beta := a
+a hexaril-ast i1.0.0-alpha.99 f1.0.0-beta
+
+P
+jindlow-px@1.0.0-beta.11 => 1.0.0-beta.11 := a
+a jindlow-px i1.0.0-beta.2 f1.0.0-rc.1
+
+P
+ozmerit-q@0.0.0-canary.4 => 0.0.0-canary.4 := a
+a ozmerit-q i0 f0.0.1
+
+P
+crellup-gl@^3.0.0 => 3.0.0 := a
+a crellup-gl i3.0.0-rc.1 f3.0.1-0
+
+P
+thrundy-ws@1.0.0-Beta => 1.0.0-Beta := a
+a thrundy-ws i1.0.0-9 f1.0.0-alpha
+
+P
+lopvane-js@2.0.0-rc10 => 2.0.0-rc10 := a
+a lopvane-js i2.0.0-rc1 f2.0.0-rc2
+
+P
+morvex-svg@4.0.0-next.3.1 => 4.0.0-next.3.1 := a
+a morvex-svg i4.0.0-next.3 f4.0.0-next.4
+
+P
+tulgrin-tz@5.1.0-0 => 5.1.0-0 := a
+a tulgrin-tz i5.0.0 f5.1.0
+
+P
+quenlo-map@1.2.3-rc-1 => 1.2.3-rc-1 := a
+a quenlo-map i1.2.3-rc f1.2.3
+
+B
+wuntle-kit@2.0.0-beta.1 => 2.0.0-beta.1 := -
+a wuntle-kit i2.0.0 f2.0.4
+
+B
+grobnix-dom@^1.0.0-rc.1 => 1.0.0-rc.10 := -
+a grobnix-dom i1.0.0-rc.2 f1.0.0-rc.10
+
+B
+hexaril-ast@1.0.0-alpha.99 => 1.0.0-alpha.99 := -
+a hexaril-ast i1.0.0-alpha.beta f1.0.0-beta
+
+B
+jindlow-px@1.0.0-beta.2 => 1.0.0-beta.2 := -
+a jindlow-px i1.0.0-beta.11 f1.0.0-rc.1
+
+B
+crellup-gl@3.0.1-0 => 3.0.1-0 := -
+a crellup-gl i3.0.0-rc.1 f3.0.1-0
+
+B
+thrundy-ws@1.0.0-alpha => 1.0.0-alpha := -
+a thrundy-ws i1.0.0-9 f1.0.0-Beta
+
+B
+lopvane-js@2.0.0-rc2 => 2.0.0-rc2 := -
+a lopvane-js i2.0.0-rc1 f2.0.0-rc10
+b lopvane-js i2.0.0-rc3 f2.0.0
+
+B
+morvex-svg@4.0.0-next.3 => 4.0.0-next.3 := -
+a morvex-svg i4.0.0-next.3.0 f4.0.0-next.4
+
+B
+tulgrin-tz@next => 5.2.0-dev.1 := -
+a tulgrin-tz i5.0.0 f5.1.0
+b tulgrin-tz i5.2.0
+
+B
+quenlo-map@^1.2.3 => 1.2.3 := -
+a quenlo-map i1.2.3-rc f1.2.3
+
+## build-metadata
+P
+brizzet-bin@1.4.0+build.7 => 1.4.0+build.7 := a
+a brizzet-bin i1.4.0 f1.4.1
+
+P
+vantorp-wasm@^2.0.0 => 2.0.5+sha.0a1b2c := a
+a vantorp-wasm i2.0.0 l2.0.5
+
+P
+olquist-gpu@^1.0.0 => 1.0.3 := a
+a olquist-gpu i1.0.3+hotfix.2 f1.0.4+sec.1
+
+P
+fendrax-os@1.0.0-rc.1+exp.5 => 1.0.0-rc.1+exp.5 := a
+a fendrax-os i0.9.0 f1.0.0
+
+P
+pliskar-ffi@^3.0.0 => 3.0.0+rc-1 := a
+a pliskar-ffi i3.0.0 f3.0.1
+
+B
+brizzet-bin@1.4.1+build.1 => 1.4.1+build.1 := -
+a brizzet-bin i1.4.0 f1.4.1
+
+B
+vantorp-wasm@^2.0.0 => 2.0.6+sha.0a1b2c := -
+a vantorp-wasm i2.0.0 l2.0.5+zzz.9
+
+B
+olquist-gpu@^1.0.0 => 1.0.4 := -
+a olquist-gpu i1.0.3+hotfix.2 f1.0.4+sec.1
+
+B
+fendrax-os@^1.0.0 => 1.0.0+20990101 := -
+a fendrax-os i0.9.0 f1.0.0
+
+B
+pliskar-ffi@^3.0.0 => 3.0.0+alpha-2 := -
+a pliskar-ffi i2.0.0 f3.0.0
+
+## big-numbers
+P
+yombrel-cal@20240115.0.0 => 20240115.0.0 := a
+a yombrel-cal i20231231.0.0 f20240116.0.0
+
+P
+drusket-n@^1.0.0 => 1.9007199254740992.0 := a
+a drusket-n i1.0.0 f1.9007199254740993.0
+
+P
+kelvorn-snap@0.0.0-20991231235959 => 0.0.0-20991231235959 := a
+a kelvorn-snap i0.0.0-9999 f0.0.1
+
+P
+snarpli-seq@^1.0.0 => 1.100.0 := a
+a snarpli-seq i1.99.0 f1.101.0
+
+P
+wuntle-id@2.0.0-nightly.18446744073709551616 => 2.0.0-nightly.18446744073709551616 := a
+a wuntle-id i2.0.0-nightly.18446744073709551615 f2.0.0-nightly.18446744073709551617
+
+P
+grobnix-rev@~0.10000.0 => 0.10000.2 := a
+a grobnix-rev i0.9999.0 f0.10000.10
+
+B
+yombrel-cal@20240116.0.0 => 20240116.0.0 := -
+a yombrel-cal i20231231.0.0 f20240116.0.0
+b yombrel-cal i202401160.0.0
+
+B
+drusket-n@^1.0.0 => 1.9007199254740993.0 := -
+a drusket-n i1.0.0 f1.9007199254740993.0
+
+B
+kelvorn-snap@0.0.0-9998 => 0.0.0-9998 := -
+a kelvorn-snap i0.0.0-9999 f0.0.1
+
+B
+snarpli-seq@^1.0.0 => 1.100.0 := -
+a snarpli-seq i1.10.0 f1.99.0
+
+B
+wuntle-id@2.0.0-nightly.18446744073709551617 => 2.0.0-nightly.18446744073709551617 := -
+a wuntle-id i2.0.0-nightly.18446744073709551615 f2.0.0-nightly.18446744073709551617
+
+B
+grobnix-rev@~0.10000.0 => 0.10000.10 := -
+a grobnix-rev i0.9999.0 f0.10000.9
+
+## aliases
+P
+short-hex@npm:hexaril@^1.0.0 => 1.3.0 := a @hexaril
+a hexaril i1.0.0 f1.3.1
+
+P
+hxvz@npm:@zorvane/hexaril@^2.0.0 => 2.0.0 := a @@zorvane/hexaril
+a @zorvane/hexaril i2.0.0 f2.0.1
+
+P
+jindlow@npm:jindlow-fork@^1.1.0 => 1.1.5 := a @jindlow-fork
+a jindlow-fork i1.1.0 f1.2.0
+b jindlow i1.0.0 f1.2.0
+
+P
+ozmerit@^2.0.0 | ozmerit-legacy@npm:ozmerit@^2.1.0 => 2.4.0 [name=ozmerit-legacy] := a
+a ozmerit i2.0.0 f2.5.0
+
+P
+crellup-old@npm:crellup@^1.0.0 => 1.0.7 := a @crellup
+crellup@^2.0.0 => 2.0.0 := -
+a crellup i1.0.0 f1.0.8
+b crellup-old i2.0.0 f3.0.0
+
+P
+thrundy@^1.0.0 => 1.6.0 := a
+thrvz@npm:thrundy@1.6.0 => 1.6.0 [npmjs] := a @thrundy
+a thrundy i1.5.0 f1.6.1
+
+P
+@quibnar/lop@npm:lopvane@^3.0.0 => 3.3.3 := a @lopvane
+a lopvane i3.3.0 f3.4.0
+
+P
+morvex-suite@^1.0.0 => 1.0.0 {morvex-cjs npm:morvex@^4.2.0} := -
+morvex-cjs@npm:morvex@^4.2.0 => 4.2.1 := a @morvex
+a morvex i4.0.0 f4.2.2
+
+B
+short-hex@npm:hexaril@^1.0.0 => 1.3.0 := - @hexaril
+a short-hex i1.0.0 f1.3.1
+
+B
+hexaril@npm:@zorvane/hexaril@^2.0.0 => 2.0.0 := - @@zorvane/hexaril
+a hexaril i2.0.0 f2.0.1
+
+B
+jindlow@npm:jindlow-fork@^1.1.0 => 1.1.5 := - @jindlow-fork
+a jindlow i1.0.0 f1.2.0
+b jindlow-fork i1.0.0 f1.1.5
+
+B
+ozmerit@^2.0.0 | ozmerit-legacy@npm:ozmerit@^2.1.0 => 2.5.0 [name=ozmerit-legacy] := -
+a ozmerit i2.0.0 f2.5.0
+b ozmerit-legacy i2.0.0
+
+B
+crellup-old@npm:crellup@^1.0.8 => 1.0.8 := - @crellup
+crellup@^2.0.0 => 2.0.0 := -
+a crellup i1.0.0 f1.0.8 i2.0.1 f2.0.3
+
+B
+@quibnar/lop@npm:lopvane@^3.0.0 => 3.4.0 := - @lopvane
+a lopvane i3.3.0 f3.4.0
+b @quibnar/lop i3.0.0 f4.0.0

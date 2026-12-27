@@ -68,9 +68,10 @@ struct Affected {
     is_unreadable: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Edge {
-    Introduced,
     Fixed,
+    Introduced,
     LastAffected,
     Limit,
 }
@@ -111,9 +112,12 @@ fn read_range(range: &Value) -> Option<Vec<Event>> {
     if !events.iter().any(opens) {
         return None;
     }
-    events.sort_by(|a, b| match (&a.at, &b.at) {
-        (Some(a), Some(b)) => a.cmp_precedence(b),
-        (a, b) => a.is_some().cmp(&b.is_some()),
+    events.sort_by(|a, b| {
+        let order = match (&a.at, &b.at) {
+            (Some(a), Some(b)) => a.cmp_precedence(b),
+            (a, b) => a.is_some().cmp(&b.is_some()),
+        };
+        order.then(a.edge.cmp(&b.edge))
     });
     Some(events)
 }
@@ -268,7 +272,7 @@ impl AdvisorySet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::yarn_lock::lock_text;
+    use crate::yarn_lock::{YarnLock, input_text, lock_text};
     use serde_json::json;
 
     fn set(records: &Value) -> Result<AdvisorySet> {
@@ -296,6 +300,8 @@ mod tests {
         let last = json!([{"introduced": "0"}, {"last_affected": "1.10.0"}]);
         let twice = json!([{"fixed": "3.1.0"}, {"introduced": "3.0.0"}, {"fixed": "1.5.0"}, {"introduced": "0"}]);
         let limited = json!([{"introduced": "0"}, {"limit": "2.0.0"}]);
+        let only = json!([{"last_affected": "4.0.0"}, {"introduced": "4.0.0"}]);
+        let again = json!([{"introduced": "2.0.0"}, {"fixed": "2.0.0"}, {"introduced": "1.0.0"}]);
         for (events, version, expected) in [
             (&fixed, "1.1.9", NotAffected),
             (&fixed, "1.2.0-rc.1", NotAffected),
@@ -313,6 +319,11 @@ mod tests {
             (&twice, "3.1.0", NotAffected),
             (&limited, "1.9.9", Affected),
             (&limited, "2.0.0", NotAffected),
+            (&only, "3.9.9", NotAffected),
+            (&only, "4.0.0", Affected),
+            (&only, "4.0.1", NotAffected),
+            (&again, "1.5.0", Affected),
+            (&again, "2.0.0", Affected),
         ] {
             let record = advisory("A", "left", events);
             assert_eq!(state(&record, version), expected, "{events} {version}");
@@ -394,6 +405,23 @@ mod tests {
         assert_eq!(
             (found.components, found.affected, found.not_affected),
             (5, 2, 2)
+        );
+        assert!(found.has_gap());
+        let lock = "left@^1.0.0:\n  resolved \"https://registry.example/left.tgz\"\n\nright@^1.0.0:\n  version \"1.0.0\"\n";
+        let manifest = r#"{"dependencies": {"left": "^1.0.0", "right": "^1.0.0"}}"#;
+        let (lock, manifest) = input_text(lock, manifest);
+        let gaps = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT);
+        let found = set.assess(&gaps.unwrap());
+        let rows = found.rows.iter();
+        let rows: Vec<_> = rows
+            .map(|row| (row.version.as_deref(), row.state))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (None, State::Unresolved),
+                (Some("1.0.0"), State::NotAffected)
+            ]
         );
         assert!(found.has_gap());
         let empty = set.assess(lock_text("", "{}").unwrap().inventory());

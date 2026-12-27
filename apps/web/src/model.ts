@@ -59,12 +59,7 @@ export const gapTexts = (coverage: CoverageRow[]) =>
       (row) => `${categories[row.category]}${row.scope ? ` / ${row.scope}` : ""}: ${coverageLabel(row)}`,
     );
 export const reportText = (report: CountedReport) =>
-  [
-    report.tool,
-    report.scope,
-    time(report.at),
-    report.state !== "checked" && label(report.state),
-  ]
+  [report.tool, report.scope, time(report.at), report.state !== "checked" && label(report.state)]
     .filter(Boolean)
     .join(", ");
 export function shorten(values: string[], limit = 3) {

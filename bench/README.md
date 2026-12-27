@@ -8,7 +8,7 @@
 | `inventory_completeness` | Packages of a labelled lockfile that are listed with the right name, version, use and relationship. A missing, invented or misread package lowers the score. Yarn Classic only |
 | `coverage_accounting` | Reports whose status is right: complete, partial, failed or refused |
 | `reliability` | Cases that give the same result three times in a row |
-| `accuracy` | Issues that Doctor finds by itself. Not measured, because Doctor only reads reports from other tools today |
+| `accuracy` | Packages that `assess` gives the right state and the right issues by itself, out of all labelled packages. Measured for dependencies in Yarn Classic lockfiles only. Every other area is unmeasured |
 
 These are separate measurements. Reading a report or a lockfile well says nothing about finding issues, so `independent_detection` stays `preview` until every area under `accuracy` is measured on labelled samples without imported findings.
 
@@ -16,7 +16,7 @@ These are separate measurements. Reading a report or a lockfile well says nothin
 
 A case that cannot be read still counts. When there is nothing to measure, the state is `unmeasured` and the value is empty.
 
-These scores show that Doctor reads reports faithfully. They come from small synthetic files, so they say nothing about how many real vulnerabilities are found.
+These scores come from small synthetic files. They show that Doctor follows its rules, and say nothing about how many real vulnerabilities are found.
 
 Cases of the same family always stay in the same split, `open` or `heldout`.
 
@@ -32,4 +32,22 @@ The test fails when the result differs from `scorecard.json`. After a change you
 The rows in `contract.json` give the expected name, installed version, usage and relationship.
 The accounting examples describe possible outcomes, including an unknown denominator.
 They are public contract tests and carry no detection credit. An inventory alone has zero
-assessed components. No held-out detection set has been evaluated.
+assessed components.
+
+## Detection
+
+`detection/heldout.json` holds 291 synthetic projects with local OSV advisories: 126 with an affected package, 126 without one and 39 that cannot be decided in full. The labels were written from the rules, without access to Doctor's code, tests or output. [How they were made](detection/README.md) also lists what the set leaves out.
+
+`detection` in `scorecard.json` holds the counts behind the score. `accounted` is the number of labelled packages that get any state, and `false_clear` counts packages or projects that are reported as fine although they are affected or undecided. The targets are a recall of at least 90%, a precision of at least 95%, every package accounted for and no false clear.
+
+| Measurement | Recall | Precision | Accounted | False clear |
+|---|---|---|---|---|
+| First, before any change (`detection/first-measurement.json`) | 142 of 142 | 142 of 143 | 423 of 429 | 0 |
+| Now | 142 of 142 | 142 of 142 | 429 of 429 | 0 |
+
+The first measurement missed the target for accounted packages and showed two faults, which were then fixed:
+
+- A range whose `last_affected` stood before an `introduced` at the same version stayed open for later versions.
+- One package without a version made `assess` refuse the whole lockfile. It is now unresolved.
+
+No label was changed. Because the fixes were made with knowledge of this set, the current result is a regression check, not a blind result. A new blind result needs a new set.

@@ -167,6 +167,108 @@ fn score_inventory(expected: &Value, actual: &Value) -> (u64, u64) {
     total
 }
 
+fn heldout() -> Value {
+    read(&bench().join("detection/heldout.json"))
+}
+
+fn detect(case: &Value) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: String| fs::write(dir.path().join(name), text).unwrap();
+    write("yarn.lock", word(case, "lockfile").into());
+    write("package.json", case["manifest"].to_string());
+    write("advisories.json", case["advisories"].to_string());
+    let output = Command::new(env!("CARGO_BIN_EXE_forktail-doctor"))
+        .current_dir(dir.path())
+        .args(["assess", "--lockfile", "yarn.lock", "--advisories"])
+        .args(["advisories.json", "--format", "json"])
+        .env_clear()
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let rows = found["detection"]["rows"].as_array();
+    let rows: Vec<_> = rows
+        .into_iter()
+        .flatten()
+        .map(|row| json!([row["name"], row["version"], row["state"], row["issues"]]))
+        .collect();
+    json!({"code": output.status.code(), "rows": rows})
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Detected {
+    components: u64,
+    right: u64,
+    accounted: u64,
+    true_positive: u64,
+    false_positive: u64,
+    false_negative: u64,
+    true_negative: u64,
+    unresolved: u64,
+    unresolved_right: u64,
+    invented: u64,
+    false_clear: u64,
+}
+
+fn count_detected(total: &mut Detected, expected: &Value, actual: &Value) {
+    let expected = expected.as_array().unwrap();
+    let mut left = actual["rows"].as_array().unwrap().clone();
+    let mut needs_attention = false;
+    for row in expected {
+        let same = |other: &Value| other[0] == row[0] && other[1] == row[1];
+        let found = left.iter().position(same).map(|index| left.remove(index));
+        let state = found
+            .as_ref()
+            .map_or("", |found| found[2].as_str().unwrap());
+        let is_right = found.as_ref() == Some(row);
+        total.components += 1;
+        total.right += u64::from(is_right);
+        total.accounted += u64::from(found.is_some());
+        needs_attention |= row[2] != "not_affected";
+        total.false_clear += u64::from(row[2] != "not_affected" && state == "not_affected");
+        match row[2].as_str().unwrap() {
+            "affected" => {
+                total.true_positive += u64::from(is_right);
+                total.false_negative += u64::from(!is_right);
+            }
+            "unresolved" => {
+                total.unresolved += 1;
+                total.unresolved_right += u64::from(is_right);
+                total.false_positive += u64::from(state == "affected");
+            }
+            "not_affected" => {
+                total.true_negative += u64::from(is_right);
+                total.false_positive += u64::from(state == "affected");
+            }
+            other => panic!("unknown label {other}"),
+        }
+    }
+    total.invented += left.len() as u64;
+    total.false_positive += left.iter().filter(|row| row[2] == "affected").count() as u64;
+    total.false_clear += u64::from(needs_attention && actual["code"] == 0);
+}
+
+fn measure_detection() -> (Detected, u64, u64) {
+    let known = heldout();
+    let cases = known["cases"].as_array().unwrap();
+    let mut total = Detected::default();
+    let mut stable = 0;
+    for case in cases {
+        let results: Vec<_> = (0..REPEATS).map(|_| detect(case)).collect();
+        let before = total.right;
+        count_detected(&mut total, &case["expected"], &results[0]);
+        if total.right - before != case["expected"].as_array().unwrap().len() as u64 {
+            eprintln!(
+                "{}: expected {}, found {}",
+                word(case, "id"),
+                case["expected"],
+                results[0]
+            );
+        }
+        stable += u64::from(results.iter().all(|result| *result == results[0]));
+    }
+    (total, stable, cases.len() as u64)
+}
+
 fn dataset(version: &Value, scope: &str, samples: usize, files: BTreeSet<PathBuf>) -> Value {
     let mut context = Context::new(&SHA256);
     for file in files {
@@ -206,7 +308,14 @@ fn datasets(cases: &[Value]) -> Value {
         labelled.len(),
         files,
     );
-    json!({"reports": reports, "inventory": locks, "independent_detection": null})
+    let known = heldout();
+    let detection = dataset(
+        &known["version"],
+        word(&known, "scope"),
+        known["cases"].as_array().unwrap().len(),
+        BTreeSet::from([bench().join("detection/heldout.json")]),
+    );
+    json!({"reports": reports, "inventory": locks, "independent_detection": detection})
 }
 
 fn score(cases: &[Value]) -> Value {
@@ -261,6 +370,29 @@ fn score(cases: &[Value]) -> Value {
             total.1 += of;
         }
     }
+    let (found, stable, samples) = measure_detection();
+    let whole = (found.right, found.components + found.invented);
+    for (card, (won, of)) in [("accuracy", whole), ("reliability", (stable, samples))] {
+        let total = totals.get_mut(&(card, "dependencies".into())).unwrap();
+        total.0 += won;
+        total.1 += of;
+    }
+    let ratio = |won: u64, of: u64| (of > 0).then(|| won as f64 / of as f64);
+    let detection = json!({
+        "ecosystem": "yarn_classic",
+        "precision": ratio(found.true_positive, found.true_positive + found.false_positive),
+        "recall": ratio(found.true_positive, found.true_positive + found.false_negative),
+        "true_positive": found.true_positive,
+        "false_positive": found.false_positive,
+        "false_negative": found.false_negative,
+        "true_negative": found.true_negative,
+        "unresolved": found.unresolved,
+        "unresolved_right": found.unresolved_right,
+        "components": found.components,
+        "accounted": found.accounted,
+        "invented": found.invented,
+        "false_clear": found.false_clear,
+    });
     let is_detection_measured = DOMAINS
         .iter()
         .all(|domain| totals[&("accuracy", domain.to_string())].1 > 0);
@@ -268,6 +400,7 @@ fn score(cases: &[Value]) -> Value {
         "manifest_version": 1,
         "repeats": REPEATS,
         "datasets": datasets(cases),
+        "detection": detection,
         "independent_detection": if is_detection_measured { "measured" } else { "preview" },
     });
     for ((card, domain), (won, of)) in totals {
@@ -285,7 +418,8 @@ fn score(cases: &[Value]) -> Value {
 #[test]
 fn the_scorecard_matches_the_committed_one() {
     let path = bench().join("scorecard.json");
-    let measured = score(&cases());
+    let measured = score(&cases()).to_string();
+    let measured: Value = serde_json::from_str(&measured).unwrap();
     if env::var_os("WRITE_SCORECARD").is_some() {
         fs::write(&path, format!("{measured:#}\n")).unwrap();
     }
@@ -318,11 +452,83 @@ fn imports_never_count_as_detection() {
     }
     let scorecard = read(&bench().join("scorecard.json"));
     assert_eq!(scorecard["independent_detection"], "preview");
-    assert_eq!(scorecard["datasets"]["independent_detection"], Value::Null);
-    for domain in DOMAINS {
+    for domain in DOMAINS.iter().filter(|name| **name != "dependencies") {
         assert_eq!(scorecard["accuracy"][domain]["state"], "unmeasured");
         assert_eq!(scorecard["accuracy"][domain]["value"], Value::Null);
     }
+}
+
+#[test]
+fn the_held_out_set_is_large_enough_and_meets_the_targets() {
+    let known = heldout();
+    let cases = known["cases"].as_array().unwrap();
+    let mut ids = BTreeSet::new();
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for case in cases {
+        assert!(ids.insert(word(case, "id")), "{}", word(case, "id"));
+        assert_eq!(word(case, "split"), "heldout");
+        *kinds.entry(word(case, "kind")).or_default() += 1;
+        let states: BTreeSet<_> = case["expected"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[2].as_str().unwrap())
+            .collect();
+        let kind = match (states.contains("unresolved"), states.contains("affected")) {
+            (true, _) => "incomplete",
+            (false, true) => "positive",
+            (false, false) => "benign",
+        };
+        assert_eq!(word(case, "kind"), kind, "{}", word(case, "id"));
+    }
+    for (kind, least) in [("positive", 100), ("benign", 100), ("incomplete", 30)] {
+        assert!(kinds[kind] >= least, "{kinds:?}");
+    }
+    let detection = &read(&bench().join("scorecard.json"))["detection"];
+    assert!(detection["recall"].as_f64().unwrap() >= 0.9);
+    assert!(detection["precision"].as_f64().unwrap() >= 0.95);
+    assert_eq!(detection["accounted"], detection["components"]);
+    assert_eq!(detection["false_clear"], 0);
+}
+
+#[test]
+fn a_wrong_answer_lowers_the_detection_score() {
+    let expected = json!([
+        ["a", "1.0.0", "affected", [["X"]]],
+        ["b", "1.0.0", "not_affected", []],
+        ["c", null, "unresolved", []]
+    ]);
+    let of = |code: u8, rows: Value| {
+        let mut total = Detected::default();
+        count_detected(&mut total, &expected, &json!({"code": code, "rows": rows}));
+        total
+    };
+    let right = Detected {
+        components: 3,
+        right: 3,
+        accounted: 3,
+        true_positive: 1,
+        true_negative: 1,
+        unresolved: 1,
+        unresolved_right: 1,
+        ..Detected::default()
+    };
+    assert_eq!(of(3, expected.clone()), right);
+    let refused = of(2, json!([]));
+    assert_eq!((refused.accounted, refused.false_negative), (0, 1));
+    let wrong = of(
+        0,
+        json!([
+            ["a", "1.0.0", "not_affected", []],
+            ["b", "1.0.0", "affected", [["X"]]],
+            ["c", null, "not_affected", []],
+            ["d", "1.0.0", "affected", [["X"]]]
+        ]),
+    );
+    assert_eq!((wrong.false_positive, wrong.false_negative), (2, 1));
+    assert_eq!((wrong.false_clear, wrong.invented), (3, 1));
+    let other_issue = of(3, json!([["a", "1.0.0", "affected", [["Y"]]]]));
+    assert_eq!(other_issue.false_negative, 1);
 }
 
 #[test]
@@ -383,8 +589,4 @@ fn component_accounting_is_separate_from_detection_and_scope_counts() {
             assert_eq!(case["scope_complete"], false);
         }
     }
-    assert_eq!(
-        read(&bench().join("scorecard.json"))["accuracy"]["dependencies"]["state"],
-        "unmeasured"
-    );
 }

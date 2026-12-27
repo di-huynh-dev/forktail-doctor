@@ -1,0 +1,533 @@
+## versions-list
+P
+wuntle-v@^1.0.0 => 1.0.2 := a
+a wuntle-v v=1.0.1,1.0.2
+
+P
+grobnix-v@^3.0.0 => 3.3.6 := a
+a grobnix-v i1.0.0 f2.0.0 v=3.3.6
+
+P
+hexaril-v@^3.0.0 => 3.3.4 := a
+a hexaril-v i3.0.0 f3.3.5 v=3.0.0,3.1.0
+
+P
+jindlow-v@^2.0.0 => 2.0.0 := a
+ozmerit-v@^2.0.0 => 2.0.0 := -
+a jindlow-v v=2.0.0 // ozmerit-v v=2.0.1
+
+P
+crellup-v@1.0.0-rc.3 => 1.0.0-rc.3 := a
+a crellup-v v=1.0.0-rc.1,1.0.0-rc.3
+
+P
+thrundy-v@^1.0.0 => 1.2.0 := a
+a thrundy-v GIT i0 f@ v=1.1.0,1.2.0
+
+B
+wuntle-v@^1.0.0 => 1.0.3 := -
+a wuntle-v v=1.0.1,1.0.2,1.0.30
+
+B
+grobnix-v@^3.0.0 => 3.3.7 := -
+a grobnix-v i1.0.0 f2.0.0 v=3.3.6,3.3.8
+
+B
+hexaril-v@^3.0.0 => 3.3.5 := -
+a hexaril-v i3.0.0 f3.3.5 v=3.0.0,3.1.0,3.3.4
+
+B
+jindlow-v@^2.0.0 => 2.0.1 := -
+ozmerit-v@^2.0.0 => 2.0.0 := -
+a jindlow-v v=2.0.0 // ozmerit-v v=2.0.1
+
+B
+crellup-v@^1.0.0 => 1.0.0 := -
+a crellup-v v=1.0.0-rc.1,1.0.0-rc.3,1.0.1
+
+B
+thrundy-v@^1.0.0 => 1.10.0 := -
+a thrundy-v GIT i0 f@ v=1.1.0,1.1.1
+
+## last-affected
+P
+lopvane-l@^1.0.0 => 1.6.0 := a
+a lopvane-l i1.0.0 l1.6.0
+
+P
+morvex-l@^2.0.0 => 2.9.0 := a
+a morvex-l ECO i0 l2.10.0
+
+P
+tulgrin-l@^4.0.0 => 4.0.1 := a
+a tulgrin-l i3.0.0 l3.2.0 i4.0.0 l4.0.1
+
+P
+quenlo-l@2.0.0-rc.1 => 2.0.0-rc.1 := a
+a quenlo-l i1.0.0 l2.0.0
+
+P
+brizzet-l@^3.0.0 => 3.0.0 := a
+a brizzet-l l3.0.0 i3.0.0
+
+P
+vantorp-l@^1.0.0 => 1.2.0 := b
+a vantorp-l i1.0.0 l1.1.9
+b vantorp-l i1.0.0 l1.1.0 / i1.2.0 f1.2.1
+
+B
+lopvane-l@^1.0.0 => 1.6.1 := -
+a lopvane-l i1.0.0 l1.6.0
+
+B
+morvex-l@^2.0.0 => 2.10.0 := -
+a morvex-l ECO i0 l2.9.0
+
+B
+tulgrin-l@^3.0.0 => 3.2.1 := -
+a tulgrin-l i3.0.0 l3.2.0 i4.0.0 l4.0.1
+
+B
+quenlo-l@^2.0.0 => 2.0.0 := -
+a quenlo-l i1.0.0 l2.0.0-rc.9
+
+B
+brizzet-l@^3.0.0 => 3.0.1 := -
+a brizzet-l l3.0.0 i3.0.0
+b brizzet-l i3.0.2
+
+B
+vantorp-l@1.6.1-beta.0 => 1.6.1-beta.0 := -
+a vantorp-l i1.0.0 l1.6.0
+b vantorp-l i1.6.1 l1.7.0
+
+## alias-id-groups
+P
+olquist-g@^1.0.0 => 1.0.5 := a+b
+a olquist-g i1.0.0 f1.0.6 id=G1,C1
+b olquist-g i1.0.0 f1.0.6 id=C1,G1
+
+P
+fendrax-g@^1.0.0 => 1.0.5 := a+b+c
+a fendrax-g i1.0.0 f1.0.6 id=G1,C1
+b fendrax-g i1.0.2 f1.0.7 id=G2,C1,C2
+c fendrax-g i0 f1.1.0 id=G3,C2
+
+P
+pliskar-g@^1.0.0 => 1.0.5 := a c
+a pliskar-g i1.0.0 f1.0.6 id=G1,C1
+b pliskar-g i1.0.0 f1.0.5 id=G2,C1,C2
+c pliskar-g i1.0.0 f1.0.7 id=G3,C2
+
+P
+yombrel-g@^1.0.0 => 1.0.5 := a b
+a yombrel-g i1.0.0 f1.0.6 id=G1,C1
+b yombrel-g i1.0.0 f1.0.6 id=G2,C2 rel=G1,C1
+
+P
+drusket-g@^2.0.0 => 2.0.0 := a+c b
+a drusket-g i2.0.0 f2.0.1 id=S1,C1
+b drusket-g i2.0.0 f2.0.1 id=G2
+c drusket-g i2.0.0 f2.0.2 id=G3,S1
+
+P
+kelvorn-g@^1.0.0 => 1.0.0 := a
+snarpli-g@^1.0.0 => 1.0.0 := b
+a kelvorn-g i1.0.0 f1.0.1 id=G1,C1
+b snarpli-g i1.0.0 f1.0.1 id=G2,C1
+
+P
+wuntle-g@^1.0.0 => 1.9.0 := a+b+c+d
+a wuntle-g i1.0.0 f1.10.0 id=G1,C1
+b wuntle-g i1.0.0 f1.10.0 id=G2,C2
+c wuntle-g i1.0.0 f1.10.0 id=G3,C3
+d wuntle-g i1.8.0 f1.10.0 id=S4,G1,C2,G3
+
+P
+grobnix-g@^1.0.0 => 1.0.0 := b
+a grobnix-g i1.0.1 f1.0.2 id=G1,C1
+b grobnix-g i1.0.0 f1.0.1 id=G2,C1
+
+B
+olquist-g@^1.0.0 => 1.0.6 := -
+a olquist-g i1.0.0 f1.0.6 id=G1,C1
+b olquist-g i1.0.0 f1.0.6 id=C1,G1
+
+B
+fendrax-g@^1.0.0 => 1.1.0 := -
+a fendrax-g i1.0.0 f1.0.6 id=G1,C1
+b fendrax-g i1.0.2 f1.0.7 id=G2,C1,C2
+c fendrax-g i0 f1.1.0 id=G3,C2
+
+B
+kelvorn-g@^1.0.0 => 1.0.0 := -
+a kelvorn-g i1.0.1 f1.0.2 id=G1,C1
+b kelvorn-g2 i1.0.0 f1.0.1 id=G2,C1
+
+B
+grobnix-g@^1.0.0 => 1.0.2 := -
+a grobnix-g i1.0.0 f1.0.2 id=G1,C1 rel=G3
+b grobnix-g i1.0.0 id=G2,C1 wd
+
+## limit
+P
+hexaril-m@^1.0.0 => 1.9.9 := a
+a hexaril-m i1.0.0 m2.0.0
+
+P
+jindlow-m@^1.0.0 => 1.4.0 := a
+a jindlow-m i1.0.0 f1.5.0 m2.0.0
+
+P
+ozmerit-m@^1.0.0 => 1.5.0 := a
+a ozmerit-m m2.0.0 i1.5.0 f1.2.0 i1.0.0
+
+P
+crellup-m@^2.0.0 => 2.4.9 := a
+a crellup-m i2.0.0 f3.0.0 m2.5.0
+
+P
+thrundy-m@2.0.0-beta.2 => 2.0.0-beta.2 := a
+a thrundy-m i0 m2.0.0
+
+B
+hexaril-m@^2.0.0 => 2.0.0 := -
+a hexaril-m i1.0.0 m2.0.0
+
+B
+jindlow-m@^1.0.0 => 1.5.0 := -
+a jindlow-m i1.0.0 f1.5.0 m2.0.0
+
+B
+ozmerit-m@^1.0.0 => 1.3.0 := -
+a ozmerit-m m2.0.0 i1.5.0 f1.2.0 i1.0.0
+
+B
+crellup-m@^2.0.0 => 2.5.0 := -
+a crellup-m i2.0.0 f3.0.0 m2.5.0
+
+B
+lopvane-m@^4.0.0 => 4.10.0 := -
+a lopvane-m ECO i4.0.0 m4.9.0
+
+## empty-advisory-list
+B
+morvex-z@^1.0.0 => 1.0.0 := -
+
+B
+tulgrin-z@^2.0.0 => 2.0.0 {quenlo-z ^0.1.0} := -
+quenlo-z@^0.1.0 => 0.1.4 := -
+
+B
+brzvz@npm:brizzet-z@^1.0.0 => 1.8.0 := - @brizzet-z
+@zorvane/z@~3.1.0 => 3.1.4 := -
+
+B
+vantorp-z@3.0.0-pre.2 => 3.0.0-pre.2 := -
+
+## unsupported-source
+I
+olquist-s@git+https://git.example.invalid/zorvane/olquist-s.git#v1.2.0 => 1.2.0 := ?
+a olquist-s i1.0.0 f1.3.0
+
+I
+fendrax-s@git+ssh://git@git.example.invalid/zorvane/fendrax-s.git => 2.0.0 := ?
+a fendrax-s i1.0.0 f1.3.0
+
+I
+pliskar-s@zorvane-example/pliskar-s#v3 => 3.0.0 := ?
+yombrel-s@^1.0.0 => 1.0.0 := -
+a yombrel-s i1.0.1
+
+I
+drusket-s@file:./libs/drusket-s => 1.0.0 := ?
+a drusket-s i1.0.0
+
+I
+kelvorn-s@link:./packages/kelvorn-s => 0.0.0 := ?
+a kelvorn-s i0
+
+I
+snarpli-s@https://downloads.example.invalid/snarpli-s-4.1.0.tgz => 4.1.0 := ?
+a snarpli-s i4.0.0 f4.1.0
+
+I
+wuntle-s@https://registry.yarnpkg.com/wuntle-s/-/wuntle-s-1.1.0.tgz => 1.1.0 := ?
+a wuntle-s i1.0.0 f1.2.0
+
+I
+@zorvane/s@file:../s => 2.2.0 {grobnix-s ^1.0.0} := ?
+grobnix-s@^1.0.0 => 1.0.3 := a
+a grobnix-s i1.0.0 f1.0.4
+
+I
+hexaril-s@github:zorvane-example/hexaril-s => 0.4.0 := ?
+
+I
+jindlow-s@git://git.example.invalid/zorvane/jindlow-s.git#semver:^1.0.0 => 1.0.0 := ?
+a jindlow-s i1.0.0 f1.0.1 wd
+
+I
+ozmerit-s@^1.0.0 => 1.0.0 {crellup-s git+https://git.example.invalid/quibnar/crellup-s.git} := -
+crellup-s@git+https://git.example.invalid/quibnar/crellup-s.git => 1.0.0 := ?
+a crellup-s i0
+b ozmerit-s i0 f1.0.0
+
+I
+thrundy-s@^2.0.0 => 2.0.0 := a
+lopvane-s@https://git.example.invalid/zorvane/lopvane-s.git => 0.1.0 {thrundy-s ^1.0.0} := ?
+thrundy-s@^1.0.0 => 1.0.0 := -
+a thrundy-s i2.0.0 f2.0.1
+
+I
+morvex-s@file:./vendor/morvex-s-1.0.0.tgz => 1.0.0 := ?
+a morvex-other i0
+
+## unusable-version
+I
+tulgrin-n@^1.0.0 => none := ? v=null
+a tulgrin-n i1.0.0 f1.1.0
+
+I
+quenlo-n@^1.0.0 => 1.2 := ? v=null
+a quenlo-n i1.0.0 f1.3.0
+
+I
+brizzet-n@latest => latest := ? v=null
+vantorp-n@^1.0.0 => 1.0.0 := -
+a vantorp-n i0 f1.0.0
+
+I
+olquist-n@* => 1.0.0.4 := ? v=null
+a olquist-n i2.0.0
+
+I
+fendrax-n@^1.0.0 => 1.02.3 := ? v=null
+pliskar-n@^1.0.0 => 1.2.3 := a
+a pliskar-n i1.0.0 f1.2.4
+b fendrax-n i1.0.0 f1.3.0
+
+I
+yombrel-n@* => 1.0.0-rc.01 := ? v=null
+a yombrel-n i0 f1.0.0
+
+I
+drusket-n1@^1.0.0 => none := ? v=null
+
+I
+@quibnar/n@^2.0.0 => 2.0.x := ? v=null
+kelvorn-n@^2.0.0 => 2.0.0 {@quibnar/n ^2.0.0} := -
+a @quibnar/n i1.0.0 f2.0.0
+
+I
+nnvz@npm:snarpli-n@^1.0.0 => none := ? v=null @snarpli-n
+a snarpli-n i1.0.0
+
+I
+wuntle-n@^1.0.0 => 1.0.0- := ? v=null
+a wuntle-n i1.0.0 f1.0.1
+
+## unreadable-advisory
+P
+grobnix-u@^1.0.0 => 1.0.0 := b
+a grobnix-u GIT i0 f@
+b grobnix-u i1.0.0 f1.0.1
+
+P
+hexaril-u@^1.0.0 => 1.2.0 := b c
+a hexaril-u i1.0.0 fsoon
+b hexaril-u v=1.2.0
+c hexaril-u i1.0.0 l1.2.0
+
+P
+jindlow-u@^1.0.0 => 1.2.0 := a
+a jindlow-u GIT i0 f@ / i1.0.0 f1.2.1
+
+B
+grobnix-u@^1.0.0 => 1.0.0 := -
+a grobnix-u GIT i0 f@ wd
+b grobnix-u i1.0.1 f1.0.2
+
+B
+hexaril-u@^1.0.0 => 1.2.0 := -
+a hexaril-u i1.0.0 fsoon eco=PyPI
+b hexarill-u i1.0.0 fsoon
+
+B
+jindlow-u@^1.0.0 => 1.2.1 := -
+a jindlow-u GIT i0 f@ / i1.0.0 f1.2.1
+
+B
+ozmerit-u@npm:crellup-u@^1.0.0 => 1.0.0 := - @crellup-u
+a ozmerit-u GIT i0 f@
+b crellup-u i0 f1.0.0
+
+I
+grobnix-u@^1.0.0 => 1.0.0 := ?
+a grobnix-u GIT i0 f@
+
+I
+hexaril-u@^1.0.0 => 1.2.0 := ?
+a hexaril-u i1.0.0 fsoon
+
+I
+ozmerit-u@^1.0.0 => 1.2.0 := ?
+a ozmerit-u i1.0.0 f1.3
+
+I
+crellup-u@^1.0.0 => 1.2.0 := ?
+a crellup-u iinitial f1.3.0
+b crellup-u i1.2.1 f1.3.0
+
+I
+thrundy-u@^1.0.0 => 1.2.0 := ?
+lopvane-u@^1.0.0 => 1.2.0 := a
+a thrundy-u GIT i0 // lopvane-u i1.0.0 f1.2.1
+
+I
+@zorvane/u@^3.0.0 => 3.0.0 := ?
+a @zorvane/u i3.0.0 l3.x
+
+I
+morvex-u@^1.0.0 => 1.5.0 := ?
+a morvex-u i1.0.0 f1.4.0 / ECO i1.5.0 f1.5.0.1
+
+I
+tulgrin-u@^2.0.0 => 2.2.0 := ?
+quenlo-u@^1.0.0 => 1.0.0 {tulgrin-u ^1.0.0} := -
+tulgrin-u@^1.0.0 => 1.1.0 := b
+a tulgrin-u GIT i0 f@
+b tulgrin-u i1.0.0 f1.1.1
+
+I
+buvz@npm:brizzet-u@^1.0.0 => 1.0.0 := ? @brizzet-u
+a brizzet-u GIT i@ f@
+
+I
+vantorp-u@^1.0.0 => 1.0.0 := ?
+a vantorp-u i1.0.0 f1.0.0-beta.01 wd
+b vantorp-u i1.0.0 f1.0.1-beta.01
+
+I
+olquist-u@^1.0.0 => 1.0.0 := ?
+a olquist-u i0 m2
+
+I
+fendrax-u@^1.0.0 => 1.4.0 {pliskar-u ^2.0.0} := ?
+pliskar-u@^2.0.0 => 2.0.0 := ?
+a fendrax-u GIT i0 f@ // pliskar-u GIT i0 f@
+
+## mixed
+P
+yombrel-k@^2.0.0 | yombrel-k@^2.1.0 => 2.3.0-rc.2 {@zorvane/kvorn-dep ^1.0.0; ykvorn npm:yombrel-k@^1.0.0} := a+b
+vantorp-kh@^1.0.0 => 1.0.0 {yombrel-k ^2.1.0} := -
+ykvorn@npm:yombrel-k@^1.0.0 => 1.9.0 := a @yombrel-k
+@zorvane/kvorn-dep@^1.0.0 => 1.0.0+b.2 := -
+a yombrel-k i0 f1.9.1 i2.0.0 f2.3.0 id=G1,C1
+b yombrel-k i2.2.0 l2.3.0-rc.2 id=S2,C1
+c @zorvane/kvorn-dep i1.0.0 id=G3 wd
+d kvorn-dep i0
+
+P
+drusket-k@>=0.5.0 <0.7.0 => 0.6.10 {kelvorn-k ~1.1; ?snarpli-k 2.x} := a
+kelvorn-k@~1.1 => 1.1.0 := -
+snarpli-k@2.x => 2.0.0 := b c
+a drusket-k f0.6.11 i0.6.9
+b snarpli-k v=2.0.0 id=G2,C2
+c snarpli-k i1.0.0 m2.0.1 id=G3,C3
+d kelvorn-k i1.0.0 f1.1.0
+
+P
+wuntle-k@^3.0.0 => 3.0.0 {grobnix-k ^1.0.0-0} := -
+grobnix-k@^1.0.0-0 => 1.0.0-0 := a
+a grobnix-k i1.0.0-0 f1.0.0
+b grobnix-k i1.0.0 f1.1.0
+c wuntle-k i2.0.0 f3.0.0 eco=npm
+
+P
+hexaril-k@^1.0.0 => 1.12.0 := a
+jindlow-k@^1.0.0 => 1.12.0 := a
+ozmerit-k@^1.0.0 => 1.12.0 := -
+a hexaril-k i1.0.0 f1.13.0 // jindlow-k i1.12.0 // ozmerit-k i1.2.0 f1.12.0
+
+P
+crellup-k@npm:@quibnar/crellup-k@^5.0.0 => 5.5.5 := b @@quibnar/crellup-k
+@zorvane/crellup-k@^5.0.0 => 5.5.5 := -
+a crellup-k i5.0.0 f6.0.0
+b @quibnar/crellup-k f5.6.0 i5.5.0 f4.1.0 i4.0.0
+c @zorvane/crellup-k i5.5.6 f5.6.0
+
+B
+yombrel-k@^2.0.0 | yombrel-k@^2.1.0 => 2.3.0 {@zorvane/kvorn-dep ^1.0.0; ykvorn npm:yombrel-k@^1.0.0} := -
+vantorp-kh@^1.0.0 => 1.0.0 {yombrel-k ^2.1.0} := -
+ykvorn@npm:yombrel-k@^1.0.0 => 1.9.1 := - @yombrel-k
+@zorvane/kvorn-dep@^1.0.0 => 1.0.0+b.2 := -
+a yombrel-k i0 f1.9.1 i2.0.0 f2.3.0
+b ykvorn i0
+c @zorvane/kvorn-dep i0 f1.0.0
+
+B
+drusket-k@>=0.5.0 <0.7.0 => 0.6.8 {kelvorn-k ~1.1; ?snarpli-k 2.x} := -
+kelvorn-k@~1.1 => 1.1.0 := -
+snarpli-k@2.x => 2.0.1 := -
+a drusket-k f0.6.11 i0.6.9
+b snarpli-k v=2.0.0 id=G2,C2
+c snarpli-k i1.0.0 m2.0.1 id=G3,C3
+d kelvorn-k i1.0.0 f1.1.0
+
+B
+wuntle-k@^3.0.0 => 3.0.0 {grobnix-k ^1.0.0} := -
+grobnix-k@^1.0.0 => 1.1.0 := -
+a grobnix-k i1.0.0-0 f1.0.0 i1.0.1 f1.1.0
+b wuntle-k i3.0.1-alpha.1
+
+B
+hexaril-k@^1.0.0 => 1.13.0 := -
+jindlow-k@^1.0.0 => 1.11.9 := -
+ozmerit-k@^1.0.0 => 1.12.0 := -
+a hexaril-k i1.0.0 f1.13.0 // jindlow-k i1.12.0 // ozmerit-k i1.2.0 f1.12.0
+
+B
+crellup-k@npm:@quibnar/crellup-k@^4.0.0 => 4.9.0 := - @@quibnar/crellup-k
+@zorvane/crellup-k@^5.0.0 => 5.5.5 := -
+a crellup-k i4.0.0 f6.0.0
+b @quibnar/crellup-k f5.6.0 i5.5.0 f4.1.0 i4.0.0
+c @zorvane/crellup-k i5.5.0 f5.5.5
+
+B
+thrundy-k@^1.0.0 => 1.0.0 := -
+lopvane-k@^2.0.0 => 2.5.0 {thrundy-k ^0.9.0} := -
+thrundy-k@^0.9.0 => 0.9.9 := -
+a thrundy-k i0.9.10 f1.0.0
+b lopvane-k i2.0.0 l2.4.99
+c thrundy-k i0 wd
+
+I
+morvex-k@^1.0.0 => 1.1.0 {tulgrin-k file:./tulgrin-k; quenlo-k ^1.0.0} := a
+tulgrin-k@file:./tulgrin-k => 1.0.0 := ?
+quenlo-k@^1.0.0 => 1.0.0 := ?
+a morvex-k i1.0.0 f1.1.1
+b quenlo-k GIT i0 f@
+c tulgrin-k i2.0.0
+
+I
+brizzet-k@^1.0.0 => none := ? v=null
+vantorp-k@link:../vantorp-k => 0.0.0 := ?
+olquist-k@^4.0.0 => 4.0.0 := -
+a olquist-k i4.0.1
+b brizzet-k i0
+
+I
+fkvz@npm:fendrax-k@^2.0.0 => 2.1.0 := b+c @fendrax-k
+fendrax-k@git+https://git.example.invalid/zorvane/fendrax-k.git#main => 3.0.0 := ?
+a fendrax-k GIT i0 id=G1
+b fendrax-k i2.0.0 f2.1.1 id=G2,C2
+c fendrax-k v=2.1.0 id=C2
+
+I
+@zorvane/k@^1.0.0 => 1.0.0 := -
+@quibnar/k@^1.0.0 => 1.0.0 := ?
+vzk@^1.0.0 => 1.0.0 := a
+a vzk i0 f1.0.1
+b @quibnar/k i1.0.0 fTBD
+c @zorvane/k i0 f1.0.1 eco=Packagist

@@ -7,10 +7,10 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 0,
-      "numerator": 0,
-      "state": "unmeasured",
-      "value": null
+      "denominator": 429,
+      "numerator": 429,
+      "state": "measured",
+      "value": 1.0
     },
     "infrastructure": {
       "denominator": 0,
@@ -76,7 +76,12 @@
     }
   },
   "datasets": {
-    "independent_detection": null,
+    "independent_detection": {
+      "samples": 291,
+      "scope": "Yarn Classic lockfiles with npm advisories in OSV format",
+      "sha256": "651401114d25e484c6c2159dbb336a779ded5b8f9c9df885c7903c16a59f1964",
+      "version": 1
+    },
     "inventory": {
       "samples": 7,
       "scope": "Yarn Classic lockfiles",
@@ -89,6 +94,21 @@
       "sha256": "8733706ad42fec5fc2850d2c05c0c7b1365cd8a23484f9b3ac6150a2c17dc7da",
       "version": 1
     }
+  },
+  "detection": {
+    "accounted": 429,
+    "components": 429,
+    "ecosystem": "yarn_classic",
+    "false_clear": 0,
+    "false_negative": 0,
+    "false_positive": 0,
+    "invented": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "true_negative": 245,
+    "true_positive": 142,
+    "unresolved": 42,
+    "unresolved_right": 42
   },
   "import_fidelity": {
     "container": {
@@ -176,8 +196,8 @@
       "value": null
     },
     "dependencies": {
-      "denominator": 24,
-      "numerator": 24,
+      "denominator": 315,
+      "numerator": 315,
       "state": "measured",
       "value": 1.0
     },

@@ -1,0 +1,430 @@
+## scoped-packages
+P
+@zorvane/corevz@^1.0.0 => 1.7.0 := a
+a @zorvane/corevz i1.0.0 f1.7.1
+
+P
+@zorvane/parse@^2.0.0 | @zorvane/parse@^2.3.0 => 2.3.9 := a
+@zorvane/host@^1.0.0 => 1.0.0 {@zorvane/parse ^2.3.0} := -
+@quibnar/parse@^2.0.0 => 2.3.9 := -
+a @zorvane/parse i2.0.0 f2.4.0
+
+P
+@zorvane/web@~4.0.0 => 4.0.2 {@zorvane/util ^1.0.0} := -
+@zorvane/util@^1.0.0 => 1.0.0 := a
+a @zorvane/util i0 f1.0.1
+
+P
+@quibnar/a.b_c@^0.9.0 => 0.9.3 := a
+a @quibnar/a.b_c i0.9.0 f0.9.4
+
+P
+@quibnar/types@* => 18.0.11 := a b
+a @quibnar/types i18.0.2 f18.0.12
+b @quibnar/types i18.0.11 f18.1.0
+c @quibnar/type i18.0.0 f19.0.0
+
+B
+@zorvane/corevz@^1.0.0 => 1.7.0 := -
+a corevz i1.0.0 f1.7.1
+b @quibnar/corevz i1.0.0 f1.7.1
+
+B
+corevz-lib@^1.0.0 => 1.7.0 := -
+a @zorvane/corevz-lib i1.0.0 f1.7.1
+
+B
+@zorvane/parse@^2.0.0 => 2.4.0 := -
+@quibnar/parse@^2.0.0 => 2.3.9 := -
+a @zorvane/parse i2.0.0 f2.4.0
+
+B
+@zorvane/web@~4.0.0 => 4.0.2 {@zorvane/util ^1.0.0} := -
+@zorvane/util@^1.0.0 => 1.0.1 := -
+a @zorvane/util i0 f1.0.1
+b @zorvane/web-util i0
+
+B
+@quibnar/types@* => 18.0.12 := -
+a @quibnar/types i18.0.2 f18.0.12
+b @quibnar/type i18.0.0 f19.0.0
+
+## two-versions
+P
+morvex-ms@^2.0.0 => 2.1.3 := -
+tulgrin-dbg@^1.0.0 => 1.0.0 {morvex-ms ^1.0.0} := -
+morvex-ms@^1.0.0 => 1.0.4 := a
+a morvex-ms i0 f2.0.0
+
+P
+quenlo-sem@^7.0.0 => 7.5.1 := a
+brizzet-pkg@^3.0.0 => 3.1.0 {quenlo-sem ^5.0.0} := -
+quenlo-sem@^5.0.0 => 5.7.1 := a b
+a quenlo-sem i7.0.0 f7.5.2 i0 f5.7.2
+b quenlo-sem i5.0.0 f5.7.2
+
+P
+vantorp-br@^2.0.0 => 2.0.1 := b
+olquist-mm@^3.0.0 => 3.0.4 {vantorp-br ^1.1.0} := -
+vantorp-br@^1.1.0 => 1.1.11 := a
+a vantorp-br i1.0.0 f1.1.12
+b vantorp-br i2.0.0 f2.0.2
+
+P
+fendrax-a@^1.0.0 => 1.0.0 {pliskar-ini 1.3.4} := -
+fendrax-b@^1.0.0 => 1.0.0 {pliskar-ini ~1.3.5} := -
+pliskar-ini@1.3.4 => 1.3.4 := a
+pliskar-ini@~1.3.5 => 1.3.8 := -
+a pliskar-ini i0 f1.3.5
+
+P
+yombrel-x@^3.0.0 => 3.0.0 := -
+drusket-y@^1.0.0 => 1.2.0 {yombrel-x ^3.0.0-rc.1; kelvorn-z ^1.0.0} := -
+yombrel-x@^3.0.0-rc.1 => 3.0.0-rc.4 := a
+kelvorn-z@^1.0.0 => 1.0.0 {yombrel-x ^2.0.0} := -
+yombrel-x@^2.0.0 => 2.9.9 := -
+a yombrel-x i3.0.0-rc.1 f3.0.0
+
+B
+morvex-ms@^2.0.0 => 2.1.3 := -
+tulgrin-dbg@^1.0.0 => 1.0.0 {morvex-ms ^1.0.0} := -
+morvex-ms@^1.0.0 => 1.0.4 := -
+a morvex-ms i1.0.5 f2.1.3
+
+B
+quenlo-sem@^7.0.0 => 7.5.2 := -
+brizzet-pkg@^3.0.0 => 3.1.0 {quenlo-sem ^5.0.0} := -
+quenlo-sem@^5.0.0 => 5.7.2 := -
+a quenlo-sem i7.0.0 f7.5.2 i0 f5.7.2
+
+B
+vantorp-br@^2.0.0 => 2.0.2 := -
+olquist-mm@^3.0.0 => 3.0.4 {vantorp-br ^1.1.0} := -
+vantorp-br@^1.1.0 => 1.1.12 := -
+a vantorp-br i1.0.0 f1.1.12
+b vantorp-br i2.0.0 f2.0.2
+
+B
+fendrax-a@^1.0.0 => 1.0.0 {pliskar-ini 1.3.4} := -
+fendrax-b@^1.0.0 => 1.0.0 {pliskar-ini ~1.3.5} := -
+pliskar-ini@1.3.4 => 1.3.4 := -
+pliskar-ini@~1.3.5 => 1.3.10 := -
+a pliskar-ini i1.3.5 f1.3.10
+
+## transitive
+P
+snarpli-app@^1.0.0 => 1.2.0 {wuntle-mid ~2.0.0; grobnix-low ^0.4.0} := -
+wuntle-mid@~2.0.0 => 2.0.8 {hexaril-deep >=1.0.0 <2.0.0} := -
+grobnix-low@^0.4.0 => 0.4.2 := -
+hexaril-deep@>=1.0.0 <2.0.0 => 1.14.0 := a
+a hexaril-deep i1.2.0 f1.14.1
+
+P
+jindlow-web@^5.0.0 => 5.0.0 {ozmerit-ws ^8.0.0; ?crellup-native ^1.0.0} := -
+ozmerit-ws@^8.0.0 => 8.16.0 := -
+crellup-native@^1.0.0 => 1.0.9 := a
+a crellup-native i1.0.0 f1.0.10
+b ozmerit-ws i8.0.0 f8.16.0
+
+P
+thrundy-a@^1.0.0 => 1.0.0 {thrundy-b ^1.0.0} := a
+thrundy-b@^1.0.0 => 1.0.0 {thrundy-c ^1.0.0} := -
+thrundy-c@^1.0.0 => 1.0.0 {thrundy-d ^1.0.0} := b
+thrundy-d@^1.0.0 => 1.0.0 := -
+a thrundy-a i0 f1.0.1
+b thrundy-c i1.0.0
+c thrundy-d i0 f1.0.0
+d thrundy-b i1.0.1
+
+P
+lopvane-ui@^2.0.0 => 2.0.0 {!lopvane-tok ^3.0.0} := -
+!lopvane-tok@^3.0.0 => 3.1.0 := a
+a lopvane-tok i3.1.0 f3.1.1
+
+P
+morvex-cyc@^1.0.0 => 1.0.1 {tulgrin-cyc ^1.0.0} := -
+tulgrin-cyc@^1.0.0 => 1.0.2 {quenlo-cyc ^1.0.0} := a
+quenlo-cyc@^1.0.0 => 1.0.3 {tulgrin-cyc ^1.0.0} := -
+a tulgrin-cyc i1.0.2 f1.0.3
+b quenlo-cyc i1.0.0 f1.0.3
+
+P
+brizzet-ci@^6.0.0 => 6.1.0 {vantorp-glob 7.x; olquist-rm *} := -
+vantorp-glob@7.x => 7.2.3 {fendrax-esc ^1.0.0} := -
+olquist-rm@* => 5.0.7 {vantorp-glob ^10.3.7} := -
+vantorp-glob@^10.3.7 => 10.4.5 := a
+fendrax-esc@^1.0.0 => 1.0.5 := -
+a vantorp-glob i10.2.0 f10.5.0
+b fendrax-esc i1.0.6
+
+B
+snarpli-app@^1.0.0 => 1.2.0 {wuntle-mid ~2.0.0; grobnix-low ^0.4.0} := -
+wuntle-mid@~2.0.0 => 2.0.8 {hexaril-deep >=1.0.0 <2.0.0} := -
+grobnix-low@^0.4.0 => 0.4.2 := -
+hexaril-deep@>=1.0.0 <2.0.0 => 1.14.1 := -
+a hexaril-deep i1.2.0 f1.14.1
+b grobnix-low i0.4.3 f0.5.0
+
+B
+jindlow-web@^5.0.0 => 5.0.0 {ozmerit-ws ^8.0.0; ?crellup-native ^1.0.0} := -
+ozmerit-ws@^8.0.0 => 8.17.1 := -
+crellup-native@^1.0.0 => 1.0.10 := -
+a crellup-native i1.0.0 f1.0.10
+b ozmerit-ws i8.0.0 f8.17.1
+
+B
+thrundy-a@^1.0.0 => 1.0.0 {thrundy-b ^1.0.0} := -
+thrundy-b@^1.0.0 => 1.0.0 {thrundy-c ^1.0.0} := -
+thrundy-c@^1.0.0 => 1.0.0 := -
+a thrundy-d i0
+b thrundy-c i0 f1.0.0
+c thrundy-a i1.0.1
+
+B
+brizzet-ci@^6.0.0 => 6.1.0 {vantorp-glob 7.x; olquist-rm *} := -
+vantorp-glob@7.x => 7.2.3 {fendrax-esc ^1.0.0} := -
+olquist-rm@* => 5.0.7 {vantorp-glob ^10.3.7} := -
+vantorp-glob@^10.3.7 => 10.5.0 := -
+fendrax-esc@^1.0.0 => 1.0.5 := -
+a vantorp-glob i10.2.0 f10.5.0
+
+## merged-patterns
+P
+pliskar-obj@^1.0.0 | pliskar-obj@^1.2.0 => 1.2.5 := a
+pliskar-host@^4.0.0 => 4.2.0 {pliskar-obj ^1.2.0} := -
+a pliskar-obj i1.2.0 f1.2.6
+
+P
+yombrel-in@2 | yombrel-in@^2.0.1 | yombrel-in@^2.0.3 | yombrel-in@~2.0.3 => 2.0.4 := a
+olquist-r1@^1.0.0 => 1.1.14 {yombrel-in ^2.0.3} := -
+olquist-r2@^2.0.0 => 2.3.8 {yombrel-in ~2.0.3; olquist-r3 ^3.0.0} := -
+olquist-r3@^3.0.0 => 3.6.2 {yombrel-in ^2.0.1} := -
+a yombrel-in i2.0.0 f2.0.5
+
+P
+@quibnar/mix@^3.0.0 | @quibnar/mix@>=3.1.0 <4 | @quibnar/mix@3.x => 3.2.1 := a
+@quibnar/one@1.x => 1.0.0 {@quibnar/mix >=3.1.0 <4} := -
+@quibnar/two@^2.0.0 => 2.0.0 {?@quibnar/mix 3.x} := -
+a @quibnar/mix i3.2.0 f3.2.2
+
+P
+drusket-str@^1.0.0 || ^2.0.0 | drusket-str@^2.0.0 => 2.0.2 := a
+kelvorn-uses@^1.0.0 => 1.0.0 {drusket-str ^1.0.0 || ^2.0.0} := -
+a drusket-str i2.0.0 f2.0.3
+
+P
+snarpli-ext@* | snarpli-ext@>= 1.3.0 | snarpli-ext@latest => 3.0.2 := a
+fendrax-e1@^1.0.0 => 1.4.1 {snarpli-ext >= 1.3.0} := -
+fendrax-e2@^1.0.0 => 1.0.2 {snarpli-ext latest} := -
+a snarpli-ext i0 f3.0.3
+
+B
+pliskar-obj@^1.0.0 | pliskar-obj@^1.2.0 => 1.2.6 := -
+pliskar-host@^4.0.0 => 4.2.0 {pliskar-obj ^1.2.0} := -
+a pliskar-obj i1.0.0 f1.2.6
+
+B
+yombrel-in@2 | yombrel-in@^2.0.1 | yombrel-in@^2.0.3 | yombrel-in@~2.0.3 => 2.0.4 := -
+olquist-r1@^1.0.0 => 1.1.14 {yombrel-in ^2.0.3} := -
+olquist-r2@^2.0.0 => 2.3.8 {yombrel-in ~2.0.3; olquist-r3 ^3.0.0} := -
+olquist-r3@^3.0.0 => 3.6.2 {yombrel-in ^2.0.1} := -
+a yombrel-in i2.0.0 f2.0.4
+b yombrel-in i2.0.5
+
+B
+@quibnar/mix@^3.0.0 | @quibnar/mix@>=3.1.0 <4 | @quibnar/mix@3.x => 3.2.2 := -
+@quibnar/one@1.x => 1.0.0 {@quibnar/mix >=3.1.0 <4} := -
+@quibnar/two@^2.0.0 => 2.0.0 {?@quibnar/mix 3.x} := -
+a @quibnar/mix i3.0.0 f3.2.2
+
+B
+drusket-str@^1.0.0 || ^2.0.0 | drusket-str@^2.0.0 => 2.0.2 := -
+kelvorn-uses@^1.0.0 => 1.0.0 {drusket-str ^1.0.0 || ^2.0.0} := -
+a drusket-str i1.0.0 f2.0.2
+
+B
+snarpli-ext@* | snarpli-ext@>= 1.3.0 | snarpli-ext@latest => 3.0.2 := -
+fendrax-e1@^1.0.0 => 1.4.1 {snarpli-ext >= 1.3.0} := -
+fendrax-e2@^1.0.0 => 1.0.2 {snarpli-ext latest} := -
+a snarpli-ext i1.3.0 f3.0.2
+
+## lockfile-syntax
+P
+truevorb@^1.0.0 => 1.1.0 := a
+falsevorb@^1.0.0 => 1.1.0 := -
+a truevorb i1.0.0 f1.1.1
+b falsevorb i1.1.1
+
+P
+7zorpel@~1.2 => 1.2.8 := a
+a 7zorpel i1.2.0 f1.2.9
+
+P
+wuntle-any@"" => 4.0.0 {grobnix-tag next} := -
+grobnix-tag@next => 2.0.0-next.6 := a
+a grobnix-tag i2.0.0-next.1 f2.0.0
+
+P
+hexaril.js@1.2 - 1.6 => 1.5.0 := a
+a hexaril.js i1.5.0 f1.6.0
+
+P
+version-vz@^1.0.0 => 1.0.0 {resolved-x ^2.0.0; ?dependencies-y ^3.0.0} := -
+resolved-x@^2.0.0 => 2.2.0 := a
+dependencies-y@^3.0.0 => 3.0.0 := -
+a resolved-x i2.0.0 f2.2.1
+b version-vz i1.0.1
+
+B
+truevorb@^1.0.0 => 1.1.1 := -
+falsevorb@^1.0.0 => 1.1.0 := -
+a truevorb i1.0.0 f1.1.1
+b falsevorb i1.1.1
+
+B
+7zorpel@~1.2 => 1.2.9 := -
+a 7zorpel i1.2.0 f1.2.9
+b zorpel i0
+
+B
+wuntle-any@"" => 4.0.0 {grobnix-tag next} := -
+grobnix-tag@next => 2.0.0-next.6 := -
+a grobnix-tag i2.0.0-next.10 f2.0.0
+
+B
+hexaril.js@1.2 - 1.6 => 1.6.0 := -
+a hexaril.js i1.5.0 f1.6.0
+b hexarilxjs i0
+
+B
+version-vz@^1.0.0 => 1.0.0 {resolved-x ^2.0.0; ?dependencies-y ^3.0.0} := -
+resolved-x@^2.0.0 => 2.2.1 := -
+dependencies-y@^3.0.0 => 3.0.0 := -
+a resolved-x i2.0.0 f2.2.1
+
+## withdrawn
+P
+jindlow-h@^1.0.0 => 1.4.0 := b
+a jindlow-h i1.0.0 f1.5.0 wd
+b jindlow-h i1.4.0 f1.4.1
+
+P
+ozmerit-h@^2.0.0 => 2.2.2 := a
+crellup-h@^2.0.0 => 2.2.2 := -
+a ozmerit-h i2.0.0 f2.3.0
+b crellup-h i2.0.0 f2.3.0 wd
+
+P
+thrundy-h@^1.0.0 => 1.1.1 := a c
+a thrundy-h i1.0.0 f1.2.0 id=G1,C1
+b thrundy-h i1.0.0 f1.2.0 id=G2,C1,C2 wd
+c thrundy-h i1.0.0 f1.3.0 id=G3,C2
+
+B
+jindlow-h@^1.0.0 => 1.4.0 := -
+a jindlow-h i1.0.0 f1.5.0 wd
+
+B
+ozmerit-h@^2.0.0 => 2.2.2 := -
+a ozmerit-h i0 wd
+b ozmerit-h i2.0.0 f2.2.2
+
+B
+@zorvane/h@^1.0.0 => 1.0.0 {lopvane-h ^3.0.0} := -
+lopvane-h@^3.0.0 => 3.0.3 := -
+a lopvane-h i3.0.0 f3.0.4 wd
+b @zorvane/h i0 v=1.0.0 wd
+
+B
+thrundy-h@^1.0.0 => 1.1.1 := -
+a thrundy-h v=1.1.0,1.1.1 wd
+b thrundy-h i1.1.2 f1.2.0
+
+B
+morvex-h@^1.0.0 => 1.0.6 := -
+a morvex-h i1.0.0 f1.0.x wd
+
+## other-ecosystem
+P
+tulgrin-e@^1.0.0 => 1.3.0 := b
+a tulgrin-e i0 eco=PyPI
+b tulgrin-e i1.0.0 f1.3.1
+
+P
+quenlo-e@^2.0.0 => 2.0.0 := a
+a quenlo-e i0 f9.0.0 eco=crates.io // quenlo-e i2.0.0 f2.0.1
+
+P
+brizzet-e@^3.0.0 => 3.3.0 := a
+vantorp-e@^3.0.0 => 3.3.0 := -
+a brizzet-e i3.0.0 // vantorp-e i3.0.0 eco=RubyGems
+
+B
+tulgrin-e@^1.0.0 => 1.3.0 := -
+a tulgrin-e i0 eco=PyPI
+
+B
+quenlo-e@^2.0.0 => 2.0.1 := -
+a quenlo-e i0 f9.0.0 eco=crates.io // quenlo-e i2.0.0 f2.0.1
+
+B
+@quibnar/e@^1.0.0 => 1.0.0 := -
+a @quibnar/e i0 f2.0.0 eco=Packagist
+b @quibnar/e v=1.0.0 eco=NuGet
+
+B
+olquist-e@^4.0.0 => 4.1.0 := -
+a olquist-e v=4.1.0 eco=RubyGems
+b olquist-e i4.0.0 f4.1.0
+
+B
+fendrax-e@^1.0.0 => 1.0.0 := -
+a fendrax-e GIT i0 eco=Go
+
+## similar-names
+P
+pliskar-util@^1.0.0 => 1.0.0 := a
+pliskar-utils@^1.0.0 => 1.0.0 := -
+pliskarutil@^1.0.0 => 1.0.0 := -
+a pliskar-util i1.0.0 f1.0.1
+
+P
+yombrel_s@^1.0.0 => 1.5.0 := b
+yombrel-s@^1.0.0 => 1.5.0 := a
+yombrel.s@^1.0.0 => 1.5.0 := -
+a yombrel-s i1.0.0 f1.6.0
+b yombrel_s i1.0.0 f1.5.1
+c yombrel.s i1.0.0 f1.5.0
+
+P
+drusket-js@^2.0.0 => 2.0.0 := -
+drusketjs@^2.0.0 => 2.0.0 := a
+a drusketjs i2.0.0 f2.0.1
+b drusket.js i2.0.0 f2.0.1
+
+B
+pliskar-utils@^1.0.0 => 1.0.0 := -
+a pliskar-util i1.0.0 f1.0.1
+b pliskar i0
+c pliskar-utils-extra i0
+
+B
+yombrel_s@^1.0.0 => 1.5.0 := -
+a yombrel-s i1.0.0 f1.6.0
+b yombrel.s i1.0.0 f1.6.0
+
+B
+kelvorn-lib@^1.0.0 => 1.0.0 := -
+a Kelvorn-lib i1.0.0 f1.0.1
+
+B
+snarplii@^1.0.0 => 1.0.0 := -
+a snarpli i1.0.0
+b snarpiil i1.0.0
+c snarpl i1.0.0
+
+B
+@zorvane/quibnar@^1.0.0 => 1.0.0 := -
+a @quibnar/zorvane i0
+b zorvane-quibnar i0
+c zorvane/quibnar i0

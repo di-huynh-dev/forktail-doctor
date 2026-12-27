@@ -35,7 +35,7 @@ forktail-doctor --help
 | Infrastructure | Yes, SARIF | No | No |
 | Containers | Yes, SARIF | No | No |
 
-The [scorecard](bench) measures separately how faithfully reports are read and how completely Yarn Classic lockfiles are listed. Independent detection is a preview: it is not measured, and Doctor makes no claim about its accuracy.
+The [scorecard](bench) measures separately how faithfully reports are read and how completely Yarn Classic lockfiles are listed. Independent detection is a preview. It is [measured on synthetic samples](bench#detection) for Yarn Classic dependencies only, and Doctor makes no claim about how many real vulnerabilities it finds.
 
 ## Scanning a project
 

@@ -33,6 +33,7 @@ pub struct YarnLock {
 struct Entry {
     patterns: Vec<String>,
     version: Option<String>,
+    has_fields: bool,
     needs: Vec<(String, String)>,
 }
 
@@ -52,6 +53,23 @@ struct Graph<'a> {
 
 impl YarnLock {
     pub fn parse(lock: &ReportBytes, manifest: &ReportBytes, limits: &Limits) -> Result<Self> {
+        let lock = Self::read(lock, manifest, limits)?;
+        let mut packages = lock.installed.packages.iter();
+        if packages.any(|package| package.version.is_empty()) {
+            return Err(DAMAGED);
+        }
+        Ok(lock)
+    }
+
+    pub fn inventory_with_gaps(
+        lock: &ReportBytes,
+        manifest: &ReportBytes,
+        limits: &Limits,
+    ) -> Result<Inventory> {
+        Ok(Self::read(lock, manifest, limits)?.inventory)
+    }
+
+    fn read(lock: &ReportBytes, manifest: &ReportBytes, limits: &Limits) -> Result<Self> {
         let text = std::str::from_utf8(lock.as_slice()).map_err(|_| Error::NotUtf8)?;
         let mut entries = parse_entries(text)?;
         entries.sort();
@@ -342,6 +360,7 @@ fn parse_entries(text: &str) -> Result<Vec<Entry>> {
             }
             2 => {
                 let entry = entries.last_mut().ok_or(DAMAGED)?;
+                entry.has_fields = true;
                 in_needs = matches!(body, "dependencies:" | "optionalDependencies:");
                 if let Some(rest) = body.strip_prefix("version ") {
                     entry.version = Some(take_token(rest)?.0);
@@ -358,8 +377,7 @@ fn parse_entries(text: &str) -> Result<Vec<Entry>> {
             _ => return Err(DAMAGED),
         }
     }
-    let is_complete = |entry: &Entry| entry.version.as_ref().is_some_and(|v| !v.is_empty());
-    if !entries.iter().all(is_complete) {
+    if !entries.iter().all(|entry| entry.has_fields) {
         return Err(DAMAGED);
     }
     Ok(entries)
@@ -437,16 +455,21 @@ fn is_in_set(set: &str, version: &Version) -> Option<bool> {
 
 #[cfg(test)]
 pub(crate) fn lock_text(lock: &str, manifest: &str) -> Result<YarnLock> {
+    let (lock, manifest) = input_text(lock, manifest);
+    YarnLock::parse(&lock, &manifest, &Limits::DEFAULT)
+}
+
+#[cfg(test)]
+pub(crate) fn input_text(lock: &str, manifest: &str) -> (ReportBytes, ReportBytes) {
     let dir = tempfile::tempdir().unwrap();
     let read = |name: &str, text: &str| {
         let path = dir.path().join(name);
         std::fs::write(&path, text).unwrap();
         crate::input::read_report(&path, &Limits::DEFAULT).unwrap()
     };
-    YarnLock::parse(
-        &read("yarn.lock", &format!("{HEADER}\n\n{lock}")),
-        &read("package.json", manifest),
-        &Limits::DEFAULT,
+    (
+        read("yarn.lock", &format!("{HEADER}\n\n{lock}")),
+        read("package.json", manifest),
     )
 }
 
@@ -559,6 +582,26 @@ mod tests {
             assert_eq!(lock_text("", manifest).err(), Some(BAD_MANIFEST));
         }
         assert_eq!(lock_text("", "{}").unwrap().installed.len(), 0);
+    }
+
+    #[test]
+    fn only_an_inventory_with_gaps_lists_a_package_without_a_version() {
+        for version in ["", "  version \"\"\n"] {
+            let lock = format!(
+                "left@1:\n{version}  resolved \"https://registry.example/left.tgz\"\n\nright@1:\n  version \"1.0.0\"\n"
+            );
+            let manifest = r#"{"dependencies": {"left": "1", "right": "1"}}"#;
+            assert_eq!(lock_text(&lock, manifest).err(), Some(DAMAGED));
+            let (lock, manifest) = input_text(&lock, manifest);
+            let found = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT).unwrap();
+            let left = &found.components[0];
+            assert_eq!((left.name.as_deref(), &left.version), (Some("left"), &None));
+            assert!(left.unsupported);
+            assert_eq!((found.summary.components, found.summary.unresolved), (2, 1));
+        }
+        let (lock, manifest) = input_text("left@1:\n", "{}");
+        let cut = YarnLock::inventory_with_gaps(&lock, &manifest, &Limits::DEFAULT);
+        assert_eq!(cut.err(), Some(DAMAGED));
     }
 
     #[test]

@@ -1,0 +1,28 @@
+{
+  "about": "First measurement, taken before the matcher or the lockfile reader was changed with knowledge of this set",
+  "doctor_commit": "9adfb66",
+  "heldout_sha256": "651401114d25e484c6c2159dbb336a779ded5b8f9c9df885c7903c16a59f1964",
+  "cases": 291,
+  "detection": {
+    "accounted": 423,
+    "components": 429,
+    "ecosystem": "yarn_classic",
+    "false_clear": 0,
+    "false_negative": 0,
+    "false_positive": 1,
+    "invented": 0,
+    "precision": 0.993006993006993,
+    "recall": 1.0,
+    "true_negative": 243,
+    "true_positive": 142,
+    "unresolved": 42,
+    "unresolved_right": 37
+  },
+  "different": [
+    "last-affected-11",
+    "mixed-13",
+    "unusable-version-01",
+    "unusable-version-07",
+    "unusable-version-09"
+  ]
+}

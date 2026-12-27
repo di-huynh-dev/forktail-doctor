@@ -70,6 +70,17 @@ fn local_advisories_tell_two_versions_of_a_package_apart() {
     let (code, text, _) = assess(folder.path(), "json");
     assert_eq!(code, Some(4));
     assert!(text.contains(r#""is_complete": false"#), "{text}");
+    write(
+        "yarn.lock",
+        &LOCK.replace(
+            "  version \"1.0.0\"\n",
+            "  resolved \"https://registry.example/left.tgz\"\n",
+        ),
+    );
+    write("advisories.json", &advisories("0.9.0"));
+    let (code, text, _) = assess(folder.path(), "text");
+    assert_eq!(code, Some(4));
+    assert!(text.contains("unresolved  left unknown"), "{text}");
     write("advisories.json", "{}");
     let (code, _, error) = assess(folder.path(), "json");
     assert_eq!(code, Some(2));
