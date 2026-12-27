@@ -130,6 +130,10 @@ pub fn diff(args: &Args) -> Result<Outcome, Failure> {
             Change::AbsentFromComparable,
             "Absent from a comparable report",
         ),
+        (
+            Change::NoLongerMatched,
+            "Gone because advisory data changed, not because of a fix",
+        ),
         (Change::Unverified, "Cannot be confirmed"),
     ] {
         let group: Vec<_> = diff

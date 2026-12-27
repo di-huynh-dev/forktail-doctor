@@ -54,6 +54,10 @@ impl TextBudget {
 pub struct ReportBytes(Vec<u8>);
 
 impl ReportBytes {
+    pub(crate) fn stored(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }

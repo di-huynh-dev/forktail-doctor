@@ -1,6 +1,9 @@
+mod assessment;
+mod feed;
 mod migrations;
 mod monitor;
 mod query;
+mod reassess;
 mod release;
 mod review;
 mod scan;
@@ -8,9 +11,11 @@ mod scope;
 mod trust;
 
 use std::{
+    cell::RefCell,
     collections::{BTreeSet, HashMap},
     env, fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -25,12 +30,16 @@ use crate::{
     evidence::{Counts, Evidence, EvidenceDraft, Warning},
     identity::digest_text,
     import::ImportBatch,
-    model::{Coverage, Finding, Project, ProjectId, Run, RunId, WorkspaceId},
+    inventory::Inventory,
+    model::{Coverage, Finding, Origin, Project, ProjectId, Run, RunId, WorkspaceId},
     text::SafeText,
 };
 
+pub use assessment::NewAssessment;
+pub use feed::FeedStatus;
 pub use monitor::{Digest, Job, JobReport, Notice, NoticeEvent, ProjectStatus, Source, SourceKind};
 pub use query::{FindingFilter, FindingPage, FindingRow};
+pub use reassess::{FailedJob, Monitoring};
 pub use release::ReleaseItem;
 pub use review::NewDecision;
 
@@ -42,6 +51,7 @@ const DAMAGED: &str = "the local database is damaged and was left unchanged. Res
 pub struct Store {
     connection: Connection,
     path: PathBuf,
+    inventories: RefCell<HashMap<String, Arc<Inventory>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +170,11 @@ impl Store {
             .pragma_update(None, "foreign_keys", true)
             .map_err(storage_error)?;
         migrations::migrate(&mut connection, &path, steps)?;
-        Ok(Self { connection, path })
+        Ok(Self {
+            connection,
+            path,
+            inventories: RefCell::default(),
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -326,14 +340,25 @@ impl Store {
                 warnings.insert(Warning::TitlesHidden);
             }
         }
-        Evidence::new(EvidenceDraft {
+        let is_assessment = matches!(
+            &run,
+            Run {
+                origin: Origin::Doctor,
+                ..
+            }
+        );
+        let evidence = Evidence::new(EvidenceDraft {
             run,
             coverage,
             findings,
             components: serde_json::from_str(&components).map_err(damaged_record)?,
             warnings,
         })
-        .map_err(damaged_record)
+        .map_err(damaged_record)?;
+        if is_assessment {
+            return self.add_compared(evidence);
+        }
+        Ok(evidence)
     }
 
     pub fn latest_import(&self, project: &ProjectId) -> Result<Vec<RunId>> {
@@ -468,6 +493,19 @@ impl Store {
                 .execute(
                     "DELETE FROM scans WHERE project_id = ?1 AND (?2 IS NULL OR scanned_ms < ?2)",
                     params![project.as_str(), before.map(Timestamp::as_millisecond)],
+                )
+                .map_err(storage_error)?;
+            transaction
+                .execute(
+                    &format!("DELETE FROM assessments WHERE run_id IN (SELECT id FROM runs WHERE import_seq IN ({EXPIRED}))"),
+                    params![project.as_str(), before.map(Timestamp::as_millisecond)],
+                )
+                .map_err(storage_error)?;
+            transaction
+                .execute(
+                    "DELETE FROM inventories WHERE project_id = ?1 AND fingerprint NOT IN
+                        (SELECT fingerprint FROM assessments WHERE project_id = ?1)",
+                    [project.as_str()],
                 )
                 .map_err(storage_error)?;
             let statement = match before {

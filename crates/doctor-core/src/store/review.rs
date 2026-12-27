@@ -60,10 +60,21 @@ impl Store {
                 after.map_or(&[], std::slice::from_ref),
                 &HashSet::new(),
             );
-            let mut of_key = found.findings.iter().filter(|f| f.finding.key.value == key);
+            let of_key: Vec<_> = found
+                .findings
+                .iter()
+                .filter(|f| f.finding.key.value == key)
+                .collect();
+            if of_key.iter().any(|f| f.change == Change::NoLongerMatched) {
+                return Err(Error::InvalidRecord(
+                    "the finding is gone because the advisory data changed, while the affected version is still installed. That is not a fix",
+                ));
+            }
             let (Some(after), true) = (
                 after,
-                of_key.all(|found| found.change == Change::AbsentFromComparable),
+                of_key
+                    .iter()
+                    .all(|found| found.change == Change::AbsentFromComparable),
             ) else {
                 return Err(Error::InvalidRecord(
                     "no later complete check of the same tool, scope and rules shows that this finding is gone. Scan again before you mark it as fixed",

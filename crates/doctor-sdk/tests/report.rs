@@ -3,7 +3,7 @@ use std::{fs, path::PathBuf};
 use doctor_core::{
     import::{ImportContext, ImportOptions, ReportFormat, import_report},
     input::{Limits, read_report},
-    model::{AdvisoryData, Category},
+    model::{AdvisoryData, Category, Provenance},
     store::Store,
     text::SafeText,
 };
@@ -97,6 +97,7 @@ impl Desk {
                 observed_at: Some(at),
                 confirm_complete: is_audit && input.is_finished,
                 data: input.published.map(|published| AdvisoryData {
+                    metadata: Provenance::UserStated,
                     source: SafeText::new("synthetic"),
                     revision: Some(SafeText::new(published)),
                     published_at: Some(published.parse().unwrap()),

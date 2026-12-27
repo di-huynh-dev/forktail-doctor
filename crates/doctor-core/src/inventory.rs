@@ -1,4 +1,7 @@
-use crate::model::{DependencyUse, Relationship};
+use crate::{
+    identity::digest_text,
+    model::{DependencyUse, Relationship},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,19 +14,38 @@ pub struct InventorySummary {
     pub missing_edges: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inventory {
     pub summary: InventorySummary,
     pub components: Vec<InventoryItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct InventoryItem {
     pub name: Option<String>,
     pub version: Option<String>,
     pub dependency_use: DependencyUse,
     pub relationship: Relationship,
     pub unsupported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought_in_by: Option<String>,
+}
+
+impl Inventory {
+    pub fn fingerprint(&self) -> String {
+        let summary = &self.summary;
+        digest_text([
+            summary.lockfile_sha256.as_str(),
+            summary.manifest_sha256.as_str(),
+        ])
+    }
+
+    pub fn versions_of(&self, name: &str) -> impl Iterator<Item = Option<&str>> {
+        self.components
+            .iter()
+            .filter(move |item| item.name.as_deref() == Some(name))
+            .map(|item| item.version.as_deref())
+    }
 }
 
 #[cfg(test)]

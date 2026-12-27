@@ -1,4 +1,5 @@
 mod args;
+mod assessment;
 mod dashboard;
 mod desk;
 mod evidence;
@@ -54,6 +55,16 @@ Reports
   assess     --lockfile yarn.lock --advisories FILE [--manifest package.json] [--format text|json]
              Preview. Compares Yarn Classic packages with a local file of OSV records.
              Nothing is stored or sent. Exits with 3 for an affected package and 4 for a gap
+  assess     --save --lockfile yarn.lock (--source NAME | --advisories FILE --info FILE)
+             [--manifest package.json] [--scope NAME] [--revision SHA] [--max-age-hours N]
+             Preview. Keeps the result, its inventory and the data it used. Nothing is sent.
+             Also exits with 4 when the data is stale, incomplete or of unknown age
+  assessment [--run ID | --scope NAME] [--max-age-hours N]
+             A saved assessment with every package. JSON has the whole record
+  advisories add   --file FILE --info FILE [--max-age-hours N]
+             Checks and keeps a local file of npm OSV records. The info file gives
+             schema_version, source, format, ecosystem, sha256, complete and published_at
+  advisories list  files in use, their age and failed attempts
   import     --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit --input FILE [--scope NAME]
              [--category NAME] [--lockfile yarn.lock [--manifest package.json]] [--data-info FILE]
              [--revision SHA] [--ruleset NAME] [--tool-version V] [--observed-at TIME]
@@ -72,7 +83,9 @@ Reports
 
 Review
   scope set  --unit CATEGORY=SCOPE... [--exclude CATEGORY=SCOPE... --reason TEXT]
-             the parts of the project that must be checked
+             [--allow-assessment dependencies=SCOPE]...
+             the parts of the project that must be checked. Saved assessments count
+             in the gate only for the parts named with --allow-assessment
   scope show
   decide     --finding ID --disposition NAME [--reason TEXT] [--expires TIME] [--actor NAME]
   snapshot   [--run ID]..., or the latest run of each tool and scope
@@ -108,6 +121,8 @@ Monitoring
   monitor add-folder      --folder DIRECTORY --format sarif|cyclonedx|bun-audit|yarn-audit|npm-audit [--scope NAME]
                           [--category NAME] [--ruleset NAME] [--output text|json]
   monitor add-advisories  shows what would be sent, add --yes to allow it
+  monitor add-assessment  --source NAME
+                          compares saved inventories again when local advisory data changes
   monitor schedule        --source ID --every manual|day|week|6h [--time 09:00]
                           [--weekday mon] [--time-zone Asia/Ho_Chi_Minh]
   monitor run             [--source ID] [--notify], runs what is due
@@ -168,8 +183,43 @@ const COMMANDS: &[Entry] = &[
             "--lockfile",
             "--manifest",
             "--advisories",
+            "--info",
+            "--source",
+            "--scope",
+            "--revision",
+            "--max-age-hours",
             "--format",
         ],
+        switches: &["--save"],
+    },
+    Entry {
+        name: "assessment",
+        run: assessment::show,
+        options: &[
+            "--project",
+            "--run",
+            "--scope",
+            "--max-age-hours",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "advisories add",
+        run: assessment::add_advisories,
+        options: &[
+            "--project",
+            "--file",
+            "--info",
+            "--max-age-hours",
+            "--format",
+        ],
+        switches: &[],
+    },
+    Entry {
+        name: "advisories list",
+        run: assessment::list_advisories,
+        options: &["--project", "--max-age-hours", "--format"],
         switches: &[],
     },
     Entry {
@@ -372,7 +422,14 @@ const COMMANDS: &[Entry] = &[
     Entry {
         name: "scope set",
         run: scope::set,
-        options: &["--project", "--unit", "--exclude", "--reason", "--format"],
+        options: &[
+            "--project",
+            "--unit",
+            "--allow-assessment",
+            "--exclude",
+            "--reason",
+            "--format",
+        ],
         switches: &[],
     },
     Entry {
@@ -437,6 +494,12 @@ const COMMANDS: &[Entry] = &[
         run: monitor::add_advisories,
         options: &["--project", "--format"],
         switches: &["--yes"],
+    },
+    Entry {
+        name: "monitor add-assessment",
+        run: monitor::add_assessment,
+        options: &["--project", "--source", "--format"],
+        switches: &[],
     },
     Entry {
         name: "monitor schedule",
@@ -528,7 +591,7 @@ fn main() -> ExitCode {
     let command = args.next();
     let name = command.as_deref().and_then(|s| s.to_str());
     let full_name = match name {
-        Some(group @ ("monitor" | "scope" | "trust")) => args
+        Some(group @ ("advisories" | "monitor" | "scope" | "trust")) => args
             .next()
             .map(|action| format!("{group} {}", action.to_string_lossy())),
         _ => name.map(str::to_string),

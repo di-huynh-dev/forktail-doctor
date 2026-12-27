@@ -39,9 +39,14 @@ fn describe(text: &mut String, scope: &ExpectedScope) {
             .unwrap_or_default();
         let _ = writeln!(
             text,
-            "  {}, {}{excluded}",
+            "  {}, {}{excluded}{}",
             label(&unit.category),
-            unit.scope
+            unit.scope,
+            if unit.allows_assessment {
+                ", assessments by Doctor count"
+            } else {
+                ""
+            }
         );
     }
 }
@@ -61,6 +66,18 @@ pub fn set(args: &Args) -> Result<Outcome, Failure> {
     }
     for value in excluded {
         units.push(read_unit("--exclude", value, reason.as_ref())?);
+    }
+    for value in args.all("--allow-assessment")? {
+        let wanted = read_unit("--allow-assessment", value, None)?;
+        let unit = units
+            .iter_mut()
+            .find(|unit| unit.category == wanted.category && unit.scope == wanted.scope)
+            .ok_or_else(|| {
+                Failure::usage(format!(
+                    "--allow-assessment {value} needs the same part in --unit"
+                ))
+            })?;
+        unit.allows_assessment = true;
     }
     let mut desk = Desk::open(args)?;
     let scope = desk.store.set_scope(&desk.project, units, desk.now)?;

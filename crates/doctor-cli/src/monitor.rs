@@ -68,6 +68,10 @@ fn describe_source(source: &Source) -> String {
             crate::output::plain(scope.as_deref().unwrap_or("project"))
         ),
         SourceKind::Advisories => format!("public advisory data from {ENDPOINT}"),
+        SourceKind::Assessments { source } => format!(
+            "saved inventories, compared again with local advisory data from {}",
+            crate::output::plain(source)
+        ),
         _ => "unknown source".into(),
     };
     format!(
@@ -154,6 +158,19 @@ pub fn add_advisories(args: &Args) -> Result<Outcome, Failure> {
         "\nNothing was enabled. Run the command again with --yes to allow these requests",
     );
     Ok(Outcome::text(text))
+}
+
+pub fn add_assessment(args: &Args) -> Result<Outcome, Failure> {
+    let as_json = wants_json(args, "--format")?;
+    let source = args.required("--source")?.to_string();
+    let mut desk = Desk::open(args)?;
+    let kind = SourceKind::Assessments { source };
+    let source = desk.store.add_source(&desk.project, kind)?;
+    show_source(
+        &source,
+        as_json,
+        "Added. It is off until you set a schedule. It never reads project files or the network",
+    )
 }
 
 pub fn schedule(args: &Args) -> Result<Outcome, Failure> {
@@ -401,6 +418,54 @@ pub fn status(args: &Args) -> Result<Outcome, Failure> {
             at(project.last_success_at, "never"),
             at(project.next_refresh_at, "not scheduled")
         );
+        for watch in &project.monitoring {
+            let _ = writeln!(
+                text,
+                "  Reassessment with {}{}\n    Last full scan: {}\n    Last reassessment: {}\n    Last completed run: {}\n    Last data refresh: {}\n    Next due: {}{}",
+                watch.source,
+                if watch.is_scheduled {
+                    ""
+                } else {
+                    ", not scheduled"
+                },
+                at(watch.last_full_scan_at, "never"),
+                at(watch.last_reassessment_at, "never"),
+                at(watch.last_completed_run_at, "never"),
+                at(watch.last_refresh_at, "never"),
+                at(watch.next_due_at, "not scheduled"),
+                if watch.is_overdue { ", overdue" } else { "" }
+            );
+            if let Some(age) = &watch.data_age {
+                let _ = writeln!(
+                    text,
+                    "    Data: {}, age {}, limit {} hours. {}",
+                    label(&age.freshness),
+                    age.age_hours
+                        .map_or("unknown".into(), |hours| format!("{hours} hours")),
+                    age.limit_hours,
+                    age.reason
+                );
+            }
+            if let Some(failed) = &watch.last_failed_run {
+                let detail = failed.detail.as_deref().unwrap_or("no detail");
+                let _ = writeln!(text, "    Last failed run: {}. {detail}", failed.at);
+            }
+            if let Some(failed) = &watch.last_failed_refresh {
+                let detail = failed.reason.as_deref().unwrap_or("no detail");
+                let _ = writeln!(
+                    text,
+                    "    Last failed refresh: {}. {detail}",
+                    failed.attempted_at
+                );
+            }
+            if watch.undelivered > 0 {
+                let _ = writeln!(
+                    text,
+                    "    Events waiting for the inbox: {}",
+                    watch.undelivered
+                );
+            }
+        }
         let _ = match project.expected_units {
             Some(count) => writeln!(
                 text,
@@ -448,6 +513,10 @@ pub fn digest(args: &Args) -> Result<Outcome, Failure> {
     group(
         "Absent in a comparable report",
         &digest.absent_in_comparable,
+    );
+    group(
+        "Gone because advisory data changed, not because of a fix",
+        &digest.data_changed,
     );
     group("Accepted until a date that has passed", &digest.overdue);
     group("Cannot be confirmed", &digest.unverified);

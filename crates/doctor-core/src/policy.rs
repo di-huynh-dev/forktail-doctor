@@ -17,7 +17,7 @@ const SECURITY: &str = "security";
 const DEPENDENCIES: &str = "dependencies";
 const QUALITY: &str = "quality";
 const VERSION: u32 = 1;
-const DEFAULT_MAX_AGE_HOURS: u16 = 24;
+pub const DEFAULT_MAX_AGE_HOURS: u16 = 24;
 const EXCEPTIONS: [Disposition; 2] = [Disposition::AcceptedRisk, Disposition::FalsePositive];
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]

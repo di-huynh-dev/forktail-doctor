@@ -117,6 +117,18 @@ pub enum Origin {
     Doctor,
 }
 
+impl Severity {
+    pub(crate) fn from_score(score: f64) -> Self {
+        match score {
+            s if s >= 9.0 => Self::Critical,
+            s if s >= 7.0 => Self::High,
+            s if s >= 4.0 => Self::Medium,
+            s if s > 0.0 => Self::Low,
+            _ => Self::Info,
+        }
+    }
+}
+
 impl Category {
     pub fn name(self) -> &'static str {
         match self {
@@ -189,6 +201,12 @@ pub struct AdvisoryData {
     pub published_at: Option<Timestamp>,
     #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
     pub acquired_at: Option<Timestamp>,
+    #[serde(default = "unknown_provenance")]
+    pub metadata: Provenance,
+}
+
+fn unknown_provenance() -> Provenance {
+    Provenance::Unknown
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -222,6 +240,8 @@ pub struct Run {
     pub data: Option<AdvisoryData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inventory: Option<crate::inventory::InventorySummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lockfile_digest: Option<String>,
     #[serde(default)]
     pub scope_is_exact: bool,
     #[serde(default)]

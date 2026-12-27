@@ -23,8 +23,8 @@ use crate::{
     review::{Change, diff},
     schedule::Schedule,
     store::{
-        FindingFilter, HIDES_TITLES, Store, damaged_record, mark_noted, review::records,
-        storage_error, stored_name, to_json,
+        FindingFilter, HIDES_TITLES, Monitoring, Store, damaged_record, mark_noted,
+        review::records, storage_error, stored_name, to_json,
     },
 };
 
@@ -48,6 +48,9 @@ pub enum SourceKind {
         ruleset: Option<String>,
     },
     Advisories,
+    Assessments {
+        source: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +93,10 @@ pub enum NoticeEvent {
     ReopenedCritical,
     FixReported,
     CoverageFailing,
+    AdvisoryAdded,
+    AdvisoryCorrected,
+    AdvisoryWithdrawn,
+    AdvisoryOmitted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +124,7 @@ pub struct ProjectStatus {
     pub last_success_at: Option<Timestamp>,
     pub next_refresh_at: Option<Timestamp>,
     pub expected_units: Option<usize>,
+    pub monitoring: Vec<Monitoring>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -124,21 +132,22 @@ pub struct Digest {
     pub new: Vec<Finding>,
     pub reopened: Vec<Finding>,
     pub absent_in_comparable: Vec<Finding>,
+    pub data_changed: Vec<Finding>,
     pub overdue: Vec<Finding>,
     pub unverified: Vec<Finding>,
 }
 
-struct Finished {
-    state: JobState,
-    detail: String,
-    observed_at: Option<Timestamp>,
-    retry_after: Option<i64>,
-    pause: bool,
-    notices: usize,
+pub(super) struct Finished {
+    pub state: JobState,
+    pub detail: String,
+    pub observed_at: Option<Timestamp>,
+    pub retry_after: Option<i64>,
+    pub pause: bool,
+    pub notices: usize,
 }
 
 impl Finished {
-    fn new(state: JobState, detail: impl Into<String>) -> Self {
+    pub(super) fn new(state: JobState, detail: impl Into<String>) -> Self {
         Self {
             state,
             detail: detail.into(),
@@ -193,6 +202,9 @@ impl Store {
             if !ReportFormat::NAMES.iter().any(|(name, _)| name == format) {
                 return Err(Error::UnsupportedFormat("unknown report format"));
             }
+        }
+        if let SourceKind::Assessments { source } = &source {
+            crate::data_info::identifier(source)?;
         }
         let id = digest_text([project.id.as_str(), &to_json(&source)?]);
         let source = Source {
@@ -283,7 +295,7 @@ impl Store {
             .map_err(storage_error)
     }
 
-    fn enqueue(&mut self, id: &SourceId, slot: &str, now: Timestamp) -> Result<()> {
+    pub(super) fn enqueue(&mut self, id: &SourceId, slot: &str, now: Timestamp) -> Result<()> {
         self.write(|transaction| {
             transaction
                 .execute(
@@ -371,7 +383,7 @@ impl Store {
         })
     }
 
-    fn is_running(&self, number: i64) -> Result<bool> {
+    pub(super) fn is_running(&self, number: i64) -> Result<bool> {
         self.connection
             .query_row(
                 "SELECT state = 'running' FROM jobs WHERE seq = ?1",
@@ -395,6 +407,7 @@ impl Store {
             let finished = match &source.source {
                 SourceKind::Folder { .. } => self.ingest(&job, &source, now),
                 SourceKind::Advisories => self.refresh(&job, &source, now, fetch),
+                SourceKind::Assessments { .. } => self.reassess(&job, &source, now),
             };
             let finished =
                 finished.unwrap_or_else(|error| Finished::new(JobState::Failed, error.to_string()));
@@ -547,7 +560,7 @@ impl Store {
         })
     }
 
-    fn known_project(&self, id: &ProjectId) -> Result<Project> {
+    pub(super) fn known_project(&self, id: &ProjectId) -> Result<Project> {
         self.projects()?
             .into_iter()
             .find(|project| project.id == *id)
@@ -721,6 +734,16 @@ impl Store {
             title_is_checked: true,
             created_at: now,
         };
+        let key = finding.map_or("", |finding| finding.key.value.as_str());
+        self.insert_notice(&notice, key, version)
+    }
+
+    pub(super) fn insert_notice(
+        &mut self,
+        notice: &Notice,
+        key: &str,
+        version: &str,
+    ) -> Result<usize> {
         self.write(|transaction| {
             transaction
                 .execute(
@@ -728,11 +751,11 @@ impl Store {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
                     params![
                         notice.project_id.as_str(),
-                        finding.map_or("", |finding| finding.key.value.as_str()),
-                        stored_name(&event)?,
+                        key,
+                        stored_name(&notice.event)?,
                         version,
-                        now.as_millisecond(),
-                        to_json(&notice)?
+                        notice.created_at.as_millisecond(),
+                        to_json(notice)?
                     ],
                 )
                 .map_err(storage_error)
@@ -967,6 +990,7 @@ impl Store {
                         |row| Ok((row.get(0)?, row.get(1)?)),
                     )
                     .map_err(storage_error)?;
+                let monitoring = self.monitoring(&project.id, now, limit)?;
                 let at = |ms: Option<i64>| ms.map(time).transpose().map_err(storage_error);
                 Ok(ProjectStatus {
                     name: project.name.to_string(),
@@ -980,6 +1004,7 @@ impl Store {
                     last_success_at: at(success)?,
                     next_refresh_at: next,
                     expected_units,
+                    monitoring,
                 })
             })
             .collect()
@@ -1019,6 +1044,7 @@ impl Store {
                     Change::AbsentFromComparable => {
                         digest.absent_in_comparable.push(changed.finding)
                     }
+                    Change::NoLongerMatched => digest.data_changed.push(changed.finding),
                     Change::Unverified => digest.unverified.push(changed.finding),
                     Change::Persistent => {}
                 }

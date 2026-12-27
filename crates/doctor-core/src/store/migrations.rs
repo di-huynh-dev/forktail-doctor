@@ -12,6 +12,7 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("005_trust.sql"),
     include_str!("006_scope.sql"),
     include_str!("007_scan.sql"),
+    include_str!("008_assessment.sql"),
 ];
 
 pub(super) fn migrate(connection: &mut Connection, path: &Path, steps: &[&str]) -> Result<()> {

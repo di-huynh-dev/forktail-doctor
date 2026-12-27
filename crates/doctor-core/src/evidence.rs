@@ -1,12 +1,14 @@
 use std::{
     cmp::Ordering,
     collections::{BTreeSet, HashSet},
+    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
+    inventory::Inventory,
     model::{Category, Completeness, Component, Coverage, Finding, Run, RunStatus, Severity},
     schema::SCHEMA_VERSION,
 };
@@ -103,6 +105,14 @@ pub struct Evidence {
     components: Vec<Component>,
     warnings: BTreeSet<Warning>,
     counts: Counts,
+    #[serde(skip)]
+    compared: Option<Arc<Compared>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compared {
+    pub inventory: Arc<Inventory>,
+    pub unresolved: BTreeSet<(Option<String>, Option<String>)>,
 }
 
 impl TryFrom<EvidenceDraft> for Evidence {
@@ -151,7 +161,19 @@ impl Evidence {
             findings,
             components,
             warnings,
+            compared: None,
         })
+    }
+
+    pub(crate) fn with_compared(self, compared: Compared) -> Self {
+        Self {
+            compared: Some(Arc::new(compared)),
+            ..self
+        }
+    }
+
+    pub fn compared(&self) -> Option<&Compared> {
+        self.compared.as_deref()
     }
 
     pub fn run(&self) -> &Run {
@@ -269,6 +291,7 @@ mod tests {
                 input_sha256: None,
                 data: None,
                 inventory: None,
+                lockfile_digest: None,
                 scope_is_exact: true,
                 titles_are_checked: true,
             },

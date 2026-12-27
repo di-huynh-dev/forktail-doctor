@@ -302,6 +302,7 @@ fn build(
                 .lockfile
                 .as_ref()
                 .and_then(|lock| lock.summary.clone()),
+            lockfile_digest: options.lockfile.as_ref().map(|lock| lock.digest.clone()),
             scope_is_exact: true,
             titles_are_checked: true,
         },

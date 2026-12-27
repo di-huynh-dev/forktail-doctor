@@ -1,0 +1,352 @@
+use std::collections::{BTreeSet, HashSet};
+
+use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Result,
+    detect::{Assessed, Detection, Excluded, Gap, Issue, MATCHER, State},
+    evidence::{Evidence, EvidenceDraft},
+    feed::AdvisorySnapshot,
+    identity::{FindingIds, digest_text},
+    inventory::{Inventory, InventorySummary},
+    model::{
+        Category, Completeness, Coverage, DependencyUse, Finding, FindingId, FindingKey,
+        KeyStrength, Origin, Producer, ProjectId, Relationship, Revision, Run, RunId, RunStatus,
+        Severity,
+    },
+    policy::Policy,
+    review::{Cause, Change, Reason, dependency_gaps},
+    text::SafeText,
+};
+
+pub const PRODUCER: &str = "Forktail Doctor";
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outcome {
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub dependency_use: DependencyUse,
+    pub relationship: Relationship,
+    pub state: State,
+    pub gap: Option<Gap>,
+    pub issues: Vec<Issue>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutcomeCounts {
+    pub components: usize,
+    pub assessed: usize,
+    pub affected: usize,
+    pub not_affected: usize,
+    pub unresolved: usize,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DataEvent {
+    Added,
+    Corrected,
+    Withdrawn,
+    Omitted,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transition {
+    pub finding_id: FindingId,
+    #[cfg_attr(feature = "bindings", ts(skip))]
+    pub finding_key: String,
+    pub title: SafeText,
+    pub severity: Severity,
+    pub rule: SafeText,
+    pub package: Option<SafeText>,
+    pub version: Option<SafeText>,
+    pub change: Change,
+    pub causes: Vec<Cause>,
+    pub data_event: Option<DataEvent>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ChangedInput {
+    Inventory,
+    AdvisoryData,
+    Matcher,
+    Policy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedAssessment {
+    pub id: RunId,
+    pub project_id: ProjectId,
+    pub scope: SafeText,
+    pub revision: Option<Revision>,
+    pub assessed_at: Timestamp,
+    pub is_reassessment: bool,
+    pub matcher: String,
+    pub policy_version: u32,
+    pub snapshot: AdvisorySnapshot,
+    pub inventory: InventorySummary,
+    pub fingerprint: String,
+    pub counts: OutcomeCounts,
+    pub excluded: Excluded,
+    pub previous: Option<RunId>,
+    pub changed_inputs: Vec<ChangedInput>,
+    pub transitions: Vec<Transition>,
+    pub rows: Vec<Outcome>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Delays {
+    pub publication_to_acquisition_seconds: Option<i64>,
+    pub acquisition_to_assessment_seconds: i64,
+}
+
+impl From<Assessed> for Outcome {
+    fn from(row: Assessed) -> Self {
+        Self {
+            name: row.name,
+            version: row.version,
+            dependency_use: row.dependency_use,
+            relationship: row.relationship,
+            state: row.state,
+            gap: row.gap,
+            issues: row.details,
+        }
+    }
+}
+
+impl OutcomeCounts {
+    pub(crate) fn of(found: &Detection) -> Self {
+        Self {
+            components: found.components,
+            assessed: found.affected + found.not_affected,
+            affected: found.affected,
+            not_affected: found.not_affected,
+            unresolved: found.unresolved,
+        }
+    }
+}
+
+impl SavedAssessment {
+    pub fn delays(&self) -> Delays {
+        let seconds = |from: Timestamp, to: Timestamp| to.duration_since(from).as_secs();
+        let snapshot = &self.snapshot;
+        Delays {
+            publication_to_acquisition_seconds: snapshot
+                .published_at
+                .map(|published| seconds(published, snapshot.acquired_at)),
+            acquisition_to_assessment_seconds: seconds(snapshot.acquired_at, self.assessed_at),
+        }
+    }
+
+    pub(crate) fn fill(&mut self, inventory: &Inventory) {
+        let known: HashSet<_> = self
+            .rows
+            .iter()
+            .map(|row| (row.name.clone(), row.version.clone()))
+            .collect();
+        let mut added = HashSet::new();
+        for item in &inventory.components {
+            let key = (item.name.clone(), item.version.clone());
+            if known.contains(&key) || !added.insert(key) {
+                continue;
+            }
+            self.rows.push(Outcome {
+                name: item.name.clone(),
+                version: item.version.clone(),
+                dependency_use: item.dependency_use,
+                relationship: item.relationship,
+                state: State::NotAffected,
+                gap: None,
+                issues: Vec::new(),
+            });
+        }
+        self.rows
+            .sort_by(|a, b| (a.state, &a.name, &a.version).cmp(&(b.state, &b.name, &b.version)));
+    }
+}
+
+pub fn limits_of(evidence: &Evidence, now: Timestamp, policy: &Policy) -> Vec<Reason> {
+    let run = evidence.run();
+    let is_partial = run.status != RunStatus::Complete;
+    let is_old = |limit: SignedDuration| run.age_at(now).is_none_or(|age| age > limit);
+    [
+        is_partial.then_some(Reason::CoverageIncomplete),
+        is_old(policy.max_age()).then_some(Reason::Stale),
+    ]
+    .into_iter()
+    .chain(dependency_gaps(run, now, policy))
+    .flatten()
+    .collect()
+}
+
+pub fn eligibility(evidence: &Evidence, now: Timestamp, policy: &Policy) -> Vec<Reason> {
+    let is_unbound = evidence.run().revision.is_none();
+    let unbound = is_unbound.then_some(Reason::RevisionUnknown);
+    unbound
+        .into_iter()
+        .chain(limits_of(evidence, now, policy))
+        .collect()
+}
+
+pub(crate) struct Subject<'a> {
+    pub id: RunId,
+    pub project_id: ProjectId,
+    pub scope: SafeText,
+    pub revision: Option<Revision>,
+    pub inventory: &'a Inventory,
+    pub snapshot: &'a AdvisorySnapshot,
+    pub now: Timestamp,
+}
+
+fn component(name: &str) -> String {
+    format!("pkg:npm/{}", name.replacen('@', "%40", 1))
+}
+
+fn key_of(
+    issue: &Issue,
+    package: &str,
+    version: &str,
+    previous: Option<&Evidence>,
+    used: &mut HashSet<(String, String)>,
+) -> FindingKey {
+    let earlier = previous.into_iter().flat_map(Evidence::findings);
+    let kept: BTreeSet<_> = earlier
+        .filter(|finding| {
+            let same = finding.component.as_ref();
+            same.is_some_and(|component| component.as_str() == package)
+                && finding
+                    .advisories
+                    .iter()
+                    .any(|id| issue.ids.contains(id.as_str()))
+        })
+        .map(|finding| finding.key.value.clone())
+        .collect();
+    let own = digest_text([PRODUCER, &issue.rule, package]);
+    let mut choices = kept.into_iter().chain([own.clone()]);
+    let value = choices
+        .find(|key| used.insert((key.clone(), version.to_owned())))
+        .unwrap_or(own);
+    FindingKey {
+        value,
+        strength: KeyStrength::Strong,
+    }
+}
+
+fn findings(found: &Detection, previous: Option<&Evidence>) -> Result<Vec<Finding>> {
+    let mut ids = FindingIds::default();
+    let mut used = HashSet::new();
+    let mut findings = Vec::new();
+    for row in found.rows.iter().filter(|row| row.state == State::Affected) {
+        let package = component(row.name.as_deref().unwrap_or_default());
+        let version = row.version.as_deref().unwrap_or_default();
+        for issue in &row.details {
+            let key = key_of(issue, &package, version, previous, &mut used);
+            let rule = SafeText::new(&issue.rule);
+            let mut finding = Finding::new(ids.next(&key)?, key, rule, Category::Dependencies);
+            finding.title = issue.title.clone();
+            finding.severity = issue.severity;
+            finding.original_severity = issue.severity_label.clone();
+            finding.component = Some(SafeText::new(&package));
+            finding.installed_version = Some(SafeText::new(version));
+            finding.affected_range = issue.affected_range.clone();
+            finding.reported_fixes = issue
+                .fixed_in
+                .iter()
+                .map(|fix| SafeText::new(fix))
+                .collect();
+            finding.advisories = issue.ids.iter().map(|id| SafeText::new(id)).collect();
+            finding.reference = issue.reference.clone();
+            finding.dependency_use = row.dependency_use;
+            finding.brought_in_by = row.brought_in_by.as_deref().map(SafeText::new);
+            findings.push(finding);
+        }
+    }
+    Ok(findings)
+}
+
+fn coverage(subject: &Subject<'_>, found: &Detection) -> Coverage {
+    let gaps = [
+        (
+            found.components == 0,
+            "The lockfile lists no packages".to_owned(),
+        ),
+        (
+            found.unresolved > 0,
+            format!("Packages that could not be compared: {}", found.unresolved),
+        ),
+        (
+            found.missing_edges,
+            "Some dependencies lack exact lockfile entries".to_owned(),
+        ),
+        (
+            found.workspace,
+            "Workspace membership is unknown".to_owned(),
+        ),
+        (
+            !subject.snapshot.is_complete,
+            "The advisory snapshot is described as incomplete".to_owned(),
+        ),
+    ];
+    let reasons: Vec<_> = gaps
+        .into_iter()
+        .filter_map(|(applies, reason)| applies.then(|| SafeText::new(&reason)))
+        .collect();
+    Coverage {
+        category: Category::Dependencies,
+        scope: subject.scope.clone(),
+        checked: Some((found.affected + found.not_affected) as u64),
+        skipped: Some(found.unresolved as u64),
+        completeness: if reasons.is_empty() {
+            Completeness::Complete
+        } else {
+            Completeness::Partial
+        },
+        reasons,
+    }
+}
+
+pub(crate) fn evidence(
+    subject: &Subject<'_>,
+    found: &Detection,
+    previous: Option<&Evidence>,
+) -> Result<Evidence> {
+    let summary = &subject.inventory.summary;
+    Evidence::new(EvidenceDraft {
+        run: Run {
+            id: subject.id.clone(),
+            project_id: subject.project_id.clone(),
+            scope: subject.scope.clone(),
+            revision: subject.revision.clone(),
+            producer: Producer {
+                name: SafeText::new(PRODUCER),
+                version: Some(SafeText::new(env!("CARGO_PKG_VERSION"))),
+            },
+            ruleset: Some(SafeText::new(MATCHER)),
+            observed_at: Some(subject.now),
+            imported_at: subject.now,
+            status: RunStatus::Complete,
+            attestation: None,
+            origin: Origin::Doctor,
+            input_sha256: Some(subject.snapshot.sha256.clone()),
+            data: Some(subject.snapshot.data()),
+            inventory: Some(summary.clone()),
+            lockfile_digest: None,
+            scope_is_exact: true,
+            titles_are_checked: true,
+        },
+        coverage: vec![coverage(subject, found)],
+        findings: findings(found, previous)?,
+        components: Vec::new(),
+        warnings: BTreeSet::new(),
+    })
+}

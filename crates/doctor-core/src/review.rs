@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result,
-    assessment::{Assessment, ExpectedScope, UnitResult, UnitState, assess},
-    evidence::Evidence,
+    assessment::{Assessment, ExpectedScope, UnitResult, UnitState, assess, is_allowed},
+    evidence::{Compared, Evidence},
     model::{
         Category, Completeness, Decision, Disposition, Finding, FindingId, KeyStrength, Provenance,
         Reviewed, Revision, RevisionSource, RunId, RunStatus, Severity, SnapshotId, TrustedKeyId,
@@ -14,6 +14,7 @@ use crate::{
     policy::{Policy, PolicyRecord, SECURITY_CATEGORIES},
     text::SafeText,
     trust,
+    yarn_lock::is_in_range,
 };
 
 pub fn check_decision(decision: &Decision) -> Result<()> {
@@ -36,7 +37,7 @@ pub fn check_decision(decision: &Decision) -> Result<()> {
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Change {
@@ -45,7 +46,18 @@ pub enum Change {
     Worsened,
     Persistent,
     AbsentFromComparable,
+    NoLongerMatched,
     Unverified,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Cause {
+    Inventory,
+    AdvisoryData,
+    Matcher,
 }
 
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
@@ -80,6 +92,8 @@ pub enum Reason {
     AdvisoryDataStale,
     AdvisoryDataUnknown,
     InventoryIncomplete,
+    AdvisoryDataChanged,
+    AssessmentNotAllowed,
 }
 
 pub fn next_action(code: Reason) -> &'static str {
@@ -136,6 +150,12 @@ pub fn next_action(code: Reason) -> &'static str {
         Reason::AdvisoryDataStale => {
             "Obtain a new report based on current advisory data. Importing the old report again does not renew it"
         }
+        Reason::AdvisoryDataChanged => {
+            "Nothing to fix here, but do not record this as a fix. The advisory data changed while the affected version stayed installed"
+        }
+        Reason::AssessmentNotAllowed => {
+            "Import a report from an audit tool, or allow assessments by Doctor for this scope with scope set --allow-assessment"
+        }
         Reason::AdvisoryDataUnknown => {
             "Check the advisory revision, publication and acquisition times against the report observation time"
         }
@@ -154,6 +174,8 @@ pub struct ChangedFinding {
     pub finding: Finding,
     pub ambiguous: bool,
     pub reason: Option<Reason>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub causes: Vec<Cause>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -280,11 +302,119 @@ fn why_incomparable(base: &Evidence, head: Option<&Evidence>) -> Option<Reason> 
     }
 }
 
+fn package_of(finding: &Finding) -> Option<String> {
+    let component = finding.component.as_ref()?.as_str();
+    let name = component.strip_prefix("pkg:npm/")?;
+    Some(name.replacen("%40", "@", 1))
+}
+
+fn is_still_affected(finding: &Finding, reported: &[&Finding], head: &Compared) -> bool {
+    let Some(name) = package_of(finding) else {
+        return true;
+    };
+    let range = finding.affected_range.as_ref();
+    let range = range.filter(|range| !range.is_truncated());
+    head.inventory.versions_of(&name).any(|version| {
+        let Some(version) = version else {
+            return true;
+        };
+        let is_reported = reported.iter().any(|other| {
+            let other = other.installed_version.as_ref();
+            other.is_some_and(|other| other.as_str() == version)
+        });
+        !is_reported
+            && range.is_none_or(|range| is_in_range(range.as_str(), version) != Some(false))
+    })
+}
+
+fn is_unresolved(finding: &Finding, head: &Compared) -> bool {
+    let name = package_of(finding);
+    head.unresolved.iter().any(|(other, _)| *other == name)
+}
+
+fn is_explained_by_data(
+    finding: &Finding,
+    reported: &[&Finding],
+    base: &Evidence,
+    head: &Evidence,
+) -> bool {
+    if ruleset_change(base, head).is_some() || head.run().status == RunStatus::Failed {
+        return false;
+    }
+    match (base.compared(), head.compared()) {
+        (Some(_), Some(head)) => {
+            is_still_affected(finding, reported, head) && !is_unresolved(finding, head)
+        }
+        _ => {
+            let digests = [base, head].map(|run| run.run().lockfile_digest.as_ref());
+            digests[0].is_some()
+                && digests[0] == digests[1]
+                && head.run().status == RunStatus::Complete
+        }
+    }
+}
+
+fn causes(
+    change: Change,
+    finding: &Finding,
+    before: Option<&Finding>,
+    base: &Evidence,
+    head: &Evidence,
+) -> Vec<Cause> {
+    let (Some(known), Some(_)) = (base.compared(), head.compared()) else {
+        return match change {
+            Change::NoLongerMatched => vec![Cause::AdvisoryData],
+            _ => Vec::new(),
+        };
+    };
+    let revision = |run: &Evidence| {
+        let data = run.run().data.as_ref();
+        data.map(|data| (data.source.clone(), data.revision.clone()))
+    };
+    let from_data = revision(base) != revision(head);
+    let from_matcher = base.run().ruleset != head.run().ruleset;
+    let from_inventory = match change {
+        Change::New | Change::Reopened => {
+            let version = finding.installed_version.as_ref().map(SafeText::as_str);
+            let name = package_of(finding).unwrap_or_default();
+            known
+                .inventory
+                .versions_of(&name)
+                .all(|other| other != version)
+        }
+        Change::Persistent | Change::Worsened => {
+            before.is_some_and(|before| before.installed_version != finding.installed_version)
+        }
+        Change::AbsentFromComparable => return vec![Cause::Inventory],
+        Change::NoLongerMatched => return vec![Cause::AdvisoryData],
+        Change::Unverified => return from_matcher.then_some(Cause::Matcher).into_iter().collect(),
+    };
+    let has_new_facts = before.is_none_or(|before| {
+        (
+            before.severity,
+            &before.affected_range,
+            &before.reported_fixes,
+        ) != (
+            finding.severity,
+            &finding.affected_range,
+            &finding.reported_fixes,
+        )
+    });
+    [
+        (from_inventory, Cause::Inventory),
+        (from_data && has_new_facts, Cause::AdvisoryData),
+        (from_matcher && has_new_facts, Cause::Matcher),
+    ]
+    .into_iter()
+    .filter_map(|(applies, cause)| applies.then_some(cause))
+    .collect()
+}
+
 pub fn diff(base: &[Evidence], head: &[Evidence], seen_before: &HashSet<String>) -> Diff {
     let base_runs: HashMap<_, _> = base.iter().map(|run| (slot(run), run)).collect();
     let head_runs: HashMap<_, _> = head.iter().map(|run| (slot(run), run)).collect();
     let mut findings = Vec::new();
-    let mut add = |change, run: &Evidence, finding: &Finding, ambiguous, reason| {
+    let mut add = |change, run: &Evidence, finding: &Finding, ambiguous, reason, causes| {
         findings.push(ChangedFinding {
             change,
             run_id: run.run().id.clone(),
@@ -293,10 +423,12 @@ pub fn diff(base: &[Evidence], head: &[Evidence], seen_before: &HashSet<String>)
             finding: finding.clone(),
             ambiguous,
             reason,
+            causes,
         });
     };
     for run in head {
-        let before = base_runs.get(&slot(run)).map(|base| by_key(base));
+        let earlier = base_runs.get(&slot(run)).copied();
+        let before = earlier.map(by_key);
         for (key, group) in by_key(run) {
             let known = before.as_ref().and_then(|keys| keys.get(key));
             let known = known.map_or(&[][..], Vec::as_slice);
@@ -308,25 +440,32 @@ pub fn diff(base: &[Evidence], head: &[Evidence], seen_before: &HashSet<String>)
                     None if known.is_empty() && seen_before.contains(key) => Change::Reopened,
                     None => Change::New,
                 };
-                add(change, run, finding, !pairs.certain, None);
+                let causes = earlier.map(|base| causes(change, finding, before, base, run));
+                let causes = causes.unwrap_or_default();
+                add(change, run, finding, !pairs.certain, None, causes);
             }
         }
     }
     for run in base {
         let after = head_runs.get(&slot(run)).copied();
         let incomparable = why_incomparable(run, after);
-        let after = after.map(by_key).unwrap_or_default();
+        let keys = after.map(by_key).unwrap_or_default();
         for (key, group) in by_key(run) {
-            let remaining = after.get(key).map_or(&[][..], Vec::as_slice);
+            let remaining = keys.get(key).map_or(&[][..], Vec::as_slice);
             let pairs = pair(remaining, &group);
             let ambiguous = !pairs.certain && !remaining.is_empty();
             for finding in pairs.gone {
                 let reason = incomparable.or(ambiguous.then_some(Reason::AmbiguousMatch));
-                let change = match reason {
-                    Some(_) => Change::Unverified,
-                    None => Change::AbsentFromComparable,
+                let by_data =
+                    after.is_some_and(|after| is_explained_by_data(finding, remaining, run, after));
+                let (change, reason) = match reason {
+                    _ if by_data => (Change::NoLongerMatched, Some(Reason::AdvisoryDataChanged)),
+                    Some(reason) => (Change::Unverified, Some(reason)),
+                    None => (Change::AbsentFromComparable, None),
                 };
-                add(change, run, finding, ambiguous, reason);
+                let causes = after.map(|after| causes(change, finding, None, run, after));
+                let causes = causes.unwrap_or_default();
+                add(change, run, finding, ambiguous, reason, causes);
             }
         }
     }
@@ -438,8 +577,34 @@ pub fn gate(input: &GateInput<'_>) -> GateReport {
     let mut checks = Vec::new();
     let mut notes = Vec::new();
     let mut assessment = None;
+    let allowed = |runs: &[Evidence]| -> Vec<Evidence> {
+        let runs = runs.iter().filter(|run| is_allowed(run, input.scope));
+        runs.cloned().collect()
+    };
+    let (head, base) = (allowed(input.head), allowed(input.base));
+    let rivals = allowed(input.rivals);
     match input.policy {
         Some(policy) if policy.is_supported() => {
+            let left_out = input
+                .head
+                .iter()
+                .filter(|run| !is_allowed(run, input.scope));
+            notes.extend(left_out.map(|run| {
+                let run = run.run();
+                run_reason(
+                    Reason::AssessmentNotAllowed,
+                    Some(&run.id),
+                    Some(run.scope.to_string()),
+                )
+            }));
+            let input = &GateInput {
+                snapshot: input.snapshot.clone(),
+                baseline: input.baseline.clone(),
+                head: &head,
+                base: &base,
+                rivals: &rivals,
+                ..*input
+            };
             evaluate(
                 input,
                 policy,
@@ -711,6 +876,10 @@ fn evaluate(
             if !is_reported && !settled {
                 gaps.push(finding_reason(code, &changed));
             }
+            continue;
+        }
+        if changed.change == Change::NoLongerMatched {
+            notes.push(finding_reason(Reason::AdvisoryDataChanged, &changed));
             continue;
         }
         if changed.change == Change::AbsentFromComparable || !current.contains(&changed.run_id) {
@@ -1238,6 +1407,7 @@ mod tests {
                 confirm_complete: true,
                 observed_at: Some("2026-06-01T10:00:00Z".parse().unwrap()),
                 data: published.map(|published| crate::model::AdvisoryData {
+                    metadata: Provenance::UserStated,
                     source: SafeText::new("synthetic"),
                     revision: Some(SafeText::new(published)),
                     published_at: Some(published.parse().unwrap()),

@@ -37,6 +37,14 @@ const DEFAULT_RETENTION_DAYS: i64 = 90;
 
 const USES: &str = "runtime, development, unknown";
 
+const ONLY_SAVED: [&str; 5] = [
+    "--info",
+    "--source",
+    "--scope",
+    "--revision",
+    "--max-age-hours",
+];
+
 const STATED_OPTIONS: [&str; 11] = [
     "--data-info",
     "--category",
@@ -64,7 +72,7 @@ pub fn revision(value: &str) -> Result<Revision, Failure> {
         .map_err(|error| Failure::about("--revision", error))
 }
 
-fn read_lockfile<T>(
+pub fn read_lockfile<T>(
     args: &Args,
     parse: fn(&ReportBytes, &ReportBytes, &Limits) -> doctor_core::Result<T>,
 ) -> Result<Option<T>, Failure> {
@@ -144,6 +152,12 @@ pub fn inventory(args: &Args) -> Result<Outcome, Failure> {
 }
 
 pub fn assess(args: &Args) -> Result<Outcome, Failure> {
+    if args.has("--save") {
+        return crate::assessment::save(args);
+    }
+    if let Some(name) = ONLY_SAVED.iter().find(|name| args.has(name)) {
+        return Err(Failure::usage(format!("{name} needs --save")));
+    }
     let as_json = wants_json(args, "--format")?;
     let missing = |name: &str| Failure::usage(format!("{name} is required"));
     let inventory =

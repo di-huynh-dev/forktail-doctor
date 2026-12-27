@@ -344,14 +344,10 @@ fn severity(result: &Value, rule: &Value) -> (Severity, String) {
         (0.0..=10.0).contains(&score).then_some(score)
     });
     if let Some(score) = score {
-        let severity = match score {
-            s if s >= 9.0 => Severity::Critical,
-            s if s >= 7.0 => Severity::High,
-            s if s >= 4.0 => Severity::Medium,
-            s if s > 0.0 => Severity::Low,
-            _ => Severity::Info,
-        };
-        return (severity, format!("security-severity {score}"));
+        return (
+            Severity::from_score(score),
+            format!("security-severity {score}"),
+        );
     }
     let level = result["level"]
         .as_str()

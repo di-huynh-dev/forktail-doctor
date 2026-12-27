@@ -10,8 +10,8 @@ use crate::{
     Error, Result,
     evidence::Evidence,
     model::{
-        Category, Completeness, Coverage, Provenance, RunId, RunStatus, ScopeId, TrustedKeyId,
-        scope_name,
+        Category, Completeness, Coverage, Origin, Provenance, RunId, RunStatus, ScopeId,
+        TrustedKeyId, scope_name,
     },
     policy::Policy,
     review::Reason,
@@ -27,6 +27,21 @@ pub struct ExpectedUnit {
     pub excluded: Option<SafeText>,
     #[serde(default)]
     pub scope_is_exact: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allows_assessment: bool,
+}
+
+pub fn is_allowed(evidence: &Evidence, scope: Option<&ExpectedScope>) -> bool {
+    let run = evidence.run();
+    let mut units = scope.into_iter().flat_map(|scope| &scope.units);
+    run.origin != Origin::Doctor
+        || units.any(|unit| {
+            unit.allows_assessment
+                && unit.excluded.is_none()
+                && unit.category == Category::Dependencies
+                && unit.scope == run.scope
+                && is_same_scope(unit, evidence)
+        })
 }
 
 impl ExpectedUnit {
@@ -36,6 +51,7 @@ impl ExpectedUnit {
             scope: scope_name(scope)?,
             excluded,
             scope_is_exact: true,
+            allows_assessment: false,
         })
     }
 }
@@ -70,6 +86,13 @@ pub fn check_units(units: &[ExpectedUnit]) -> Result<()> {
         }
         if unit.excluded.as_ref().is_some_and(is_blank) {
             return Err(Error::InvalidRecord("an excluded part needs a reason"));
+        }
+        if unit.allows_assessment
+            && (unit.category != Category::Dependencies || unit.excluded.is_some())
+        {
+            return Err(Error::InvalidRecord(
+                "only a dependencies part that is checked can use assessments by Doctor",
+            ));
         }
         if !seen.insert((unit.category, unit.scope.as_str())) {
             return Err(Error::InvalidRecord(
@@ -246,6 +269,7 @@ fn assess_unit(unit: &ExpectedUnit, input: &CoverageInput<'_>, policy: &Policy) 
         .iter()
         .flat_map(|evidence| evidence.coverage().iter().map(move |row| (evidence, row)))
         .filter(|(_, row)| row.category == unit.category && row.scope == unit.scope)
+        .filter(|(evidence, _)| evidence.run().origin != Origin::Doctor || unit.allows_assessment)
         .collect();
     let (current, other): (Vec<_>, Vec<_>) = matching
         .into_iter()

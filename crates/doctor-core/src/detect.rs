@@ -1,24 +1,30 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use semver::Version;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
     Error, Result,
+    cvss::base_score,
+    cyclonedx::severity_from_name,
     identity::sha256_hex,
     input::{Limits, ReportBytes, parse_json},
-    inventory::Inventory,
-    model::DependencyUse,
+    inventory::{Inventory, InventoryItem},
+    model::{DependencyUse, Relationship, Severity},
+    remote::HttpUrl,
     text::SafeText,
 };
+
+pub const MATCHER: &str = "yarn_classic/osv/1";
 
 const ECOSYSTEM: &str = "npm";
 const SHAPE: Error = Error::InvalidRecord(
     "the advisory file is not a JSON array of OSV records, each with an id and the affected packages",
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     Affected,
@@ -26,13 +32,60 @@ pub enum State {
     NotAffected,
 }
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Gap {
+    NameUnreadable,
+    OtherSource,
+    VersionUnreadable,
+    AdvisoryUnreadable,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixState {
+    Available,
+    Unavailable,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issue {
+    pub rule: String,
+    pub ids: BTreeSet<String>,
+    pub title: SafeText,
+    pub severity: Severity,
+    pub severity_label: Option<SafeText>,
+    pub affected_range: Option<SafeText>,
+    pub fix: FixState,
+    pub fixed_in: BTreeSet<String>,
+    #[cfg_attr(feature = "bindings", ts(type = "string | null"))]
+    pub reference: Option<HttpUrl>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Assessed {
     pub name: Option<String>,
     pub version: Option<String>,
     pub dependency_use: DependencyUse,
+    pub relationship: Relationship,
     pub state: State,
+    pub gap: Option<Gap>,
     pub issues: Vec<BTreeSet<String>>,
+    #[serde(skip)]
+    pub details: Vec<Issue>,
+    #[serde(skip)]
+    pub brought_in_by: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Excluded {
+    pub withdrawn: usize,
+    pub other_ecosystem: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,6 +93,7 @@ pub struct Detection {
     pub advisories_sha256: String,
     pub lockfile_sha256: String,
     pub advisories: usize,
+    pub excluded: Excluded,
     pub components: usize,
     pub affected: usize,
     pub not_affected: usize,
@@ -55,17 +109,56 @@ impl Detection {
     }
 }
 
+impl FixState {
+    fn of(fixed_in: &BTreeSet<String>) -> Self {
+        if fixed_in.is_empty() {
+            Self::Unavailable
+        } else {
+            Self::Available
+        }
+    }
+}
+
+impl Issue {
+    fn join(&mut self, other: &Self) {
+        self.ids.extend(other.ids.iter().cloned());
+        self.rule = rule_of(&self.ids);
+        self.fixed_in.extend(other.fixed_in.iter().cloned());
+        self.fix = FixState::of(&self.fixed_in);
+        let ranges = [&other.affected_range, &self.affected_range];
+        let ranges: BTreeSet<_> = ranges.into_iter().flatten().map(SafeText::as_str).collect();
+        let ranges: Vec<_> = ranges.into_iter().collect();
+        self.affected_range = Some(SafeText::new(&ranges.join(" || ")));
+        if other.severity <= self.severity {
+            self.severity = other.severity;
+            self.severity_label = other.severity_label.clone();
+            self.title = other.title.clone();
+            self.reference = other.reference.clone();
+        }
+    }
+}
+
 pub struct AdvisorySet {
     digest: String,
     total: usize,
-    ids: Vec<BTreeSet<String>>,
+    excluded: Excluded,
+    withdrawn: BTreeSet<String>,
+    records: Vec<Record>,
     by_name: HashMap<String, Vec<(usize, Affected)>>,
 }
 
+struct Record {
+    ids: BTreeSet<String>,
+    title: SafeText,
+    severity: Option<(Severity, SafeText)>,
+    reference: Option<HttpUrl>,
+}
+
 struct Affected {
-    versions: Vec<String>,
+    versions: Vec<Version>,
     ranges: Vec<Vec<Event>>,
     is_unreadable: bool,
+    severity: Option<(Severity, SafeText)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -138,12 +231,74 @@ fn is_inside(events: &[Event], version: &Version) -> bool {
     is_affected && (limits.is_empty() || limits.contains(&true))
 }
 
+fn describe_range(events: &[Event]) -> Vec<String> {
+    let limits: Vec<_> = events
+        .iter()
+        .filter(|event| event.edge == Edge::Limit)
+        .filter_map(|event| event.at.as_ref())
+        .collect();
+    let limit = limits.into_iter().max_by(|a, b| a.cmp_precedence(b));
+    let mut parts = Vec::new();
+    let mut open: Option<Option<&Version>> = None;
+    let mut close = |start: Option<&Version>, end: Option<String>| {
+        let start = start.map(|start| format!(">={start}"));
+        let limit = limit.map(|limit| format!("<{limit}"));
+        let words: Vec<_> = [start, end, limit].into_iter().flatten().collect();
+        parts.push(if words.is_empty() {
+            "*".to_owned()
+        } else {
+            words.join(" ")
+        });
+    };
+    for event in events {
+        match (&event.edge, &event.at, open) {
+            (Edge::Introduced, at, None) => open = Some(at.as_ref()),
+            (Edge::Fixed, Some(at), Some(start)) => {
+                close(start, Some(format!("<{at}")));
+                open = None;
+            }
+            (Edge::LastAffected, Some(at), Some(start)) => {
+                close(start, Some(format!("<={at}")));
+                open = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(start) = open {
+        close(start, None);
+    }
+    parts
+}
+
+fn read_severity(record: &Value) -> Option<(Severity, SafeText)> {
+    let named = record["database_specific"]["severity"].as_str();
+    let named = named.map(|name| (severity_from_name(name), SafeText::new(name)));
+    let scored = || {
+        list(&record["severity"]).iter().find_map(|entry| {
+            let vector = entry["score"].as_str()?;
+            let score = base_score(vector)?;
+            Some((
+                Severity::from_score(score),
+                SafeText::new(&format!("CVSS {score:.1}")),
+            ))
+        })
+    };
+    named
+        .filter(|(severity, _)| *severity != Severity::Unknown)
+        .or_else(scored)
+}
+
+fn rule_of(ids: &BTreeSet<String>) -> String {
+    let rank = |id: &&String| (!id.starts_with("GHSA-"), !id.starts_with("CVE-"));
+    ids.iter().min_by_key(rank).cloned().unwrap_or_default()
+}
+
 impl Affected {
     fn read(affected: &Value) -> Self {
-        let versions = list(&affected["versions"]).iter();
-        let versions: Vec<_> = versions
-            .filter_map(|version| version.as_str().map(str::to_owned))
-            .collect();
+        let listed = list(&affected["versions"]).iter().filter_map(Value::as_str);
+        let listed: Vec<_> = listed.collect();
+        let versions = listed.iter().filter_map(|v| Version::parse(v).ok());
+        let versions: Vec<_> = versions.collect();
         let mut ranges = Vec::new();
         let mut is_unreadable = false;
         for range in list(&affected["ranges"]) {
@@ -156,18 +311,43 @@ impl Affected {
                 _ => is_unreadable = true,
             }
         }
-        is_unreadable |= ranges.is_empty() && versions.is_empty();
+        is_unreadable |= ranges.is_empty() && listed.is_empty();
         Self {
             versions,
             ranges,
             is_unreadable,
+            severity: read_severity(affected),
         }
     }
 
+    fn range(&self) -> String {
+        let mut parts: Vec<_> = self.ranges.iter().flat_map(|r| describe_range(r)).collect();
+        let is_covered = |version: &Version| self.ranges.iter().any(|r| is_inside(r, version));
+        let single = self.versions.iter().filter(|version| !is_covered(version));
+        parts.extend(single.map(|version| format!("={version}")));
+        parts.join(" || ")
+    }
+
+    fn fixes(&self, version: &Version) -> impl Iterator<Item = String> {
+        let inside = self
+            .ranges
+            .iter()
+            .filter(move |range| is_inside(range, version));
+        inside.filter_map(move |range| {
+            range
+                .iter()
+                .filter(|event| event.edge == Edge::Fixed)
+                .filter_map(|event| event.at.as_ref())
+                .find(|at| at.cmp_precedence(version).is_gt())
+                .map(ToString::to_string)
+        })
+    }
+
     fn applies(&self, version: &Version) -> bool {
-        let is_listed = self.versions.iter().any(|listed| {
-            Version::parse(listed).is_ok_and(|listed| listed.cmp_precedence(version).is_eq())
-        });
+        let is_listed = self
+            .versions
+            .iter()
+            .any(|listed| listed.cmp_precedence(version).is_eq());
         is_listed || self.ranges.iter().any(|range| is_inside(range, version))
     }
 }
@@ -180,46 +360,95 @@ impl AdvisorySet {
         let mut set = Self {
             digest: sha256_hex(bytes.as_slice()),
             total: records.len(),
-            ids: Vec::new(),
+            excluded: Excluded::default(),
+            withdrawn: BTreeSet::new(),
+            records: Vec::new(),
             by_name: HashMap::new(),
         };
         for record in records {
             let id = record["id"].as_str().ok_or(SHAPE)?;
             let affected = record["affected"].as_array();
             if !record["withdrawn"].is_null() {
+                set.excluded.withdrawn += 1;
+                set.withdrawn.insert(SafeText::new(id).to_string());
                 continue;
             }
             let aliases = list(&record["aliases"]).iter().filter_map(Value::as_str);
             let ids = aliases.chain([id]);
             let ids = ids.map(|id| SafeText::new(id).to_string()).collect();
+            let mut is_other = true;
             for affected in affected.ok_or(SHAPE)? {
                 let package = &affected["package"];
                 let name = package["name"].as_str().ok_or(SHAPE)?;
                 if package["ecosystem"].as_str().ok_or(SHAPE)? == ECOSYSTEM {
                     let known = set.by_name.entry(name.to_owned()).or_default();
-                    known.push((set.ids.len(), Affected::read(affected)));
+                    known.push((set.records.len(), Affected::read(affected)));
+                    is_other = false;
                 }
             }
-            set.ids.push(ids);
+            set.excluded.other_ecosystem += usize::from(is_other);
+            set.records.push(Record {
+                title: SafeText::new(record["summary"].as_str().unwrap_or(id)),
+                severity: read_severity(record),
+                reference: list(&record["references"])
+                    .iter()
+                    .find_map(|reference| HttpUrl::parse(reference["url"].as_str()?)),
+                ids,
+            });
         }
         Ok(set)
     }
 
-    fn judge(&self, name: &str, version: &Version) -> (State, Vec<BTreeSet<String>>) {
+    pub fn len(&self) -> usize {
+        self.total
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+
+    pub fn is_withdrawn(&self, ids: &[SafeText]) -> bool {
+        ids.iter().any(|id| self.withdrawn.contains(id.as_str()))
+    }
+
+    pub fn lists(&self, name: &str, ids: &[SafeText]) -> bool {
+        let known = self.by_name.get(name).into_iter().flatten();
+        let mut known = known.map(|(index, _)| &self.records[*index].ids);
+        known.any(|known| ids.iter().any(|id| known.contains(id.as_str())))
+    }
+
+    fn issue(&self, index: usize, entry: &Affected, version: &Version) -> Issue {
+        let record = &self.records[index];
+        let severity = record.severity.as_ref().or(entry.severity.as_ref());
+        let fixed_in: BTreeSet<_> = entry.fixes(version).collect();
+        Issue {
+            rule: rule_of(&record.ids),
+            ids: record.ids.clone(),
+            title: record.title.clone(),
+            severity: severity.map_or(Severity::Unknown, |(severity, _)| *severity),
+            severity_label: severity.map(|(_, label)| label.clone()),
+            affected_range: Some(SafeText::new(&entry.range())),
+            fix: FixState::of(&fixed_in),
+            fixed_in,
+            reference: record.reference.clone(),
+        }
+    }
+
+    fn judge(&self, name: &str, version: &Version) -> (State, Vec<Issue>) {
         let known = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
-        let mut issues: Vec<BTreeSet<String>> = Vec::new();
-        for (index, _) in known.iter().filter(|(_, entry)| entry.applies(version)) {
-            let mut issue = self.ids[*index].clone();
+        let mut issues: Vec<Issue> = Vec::new();
+        for (index, entry) in known.iter().filter(|(_, entry)| entry.applies(version)) {
+            let mut issue = self.issue(*index, entry, version);
             issues.retain(|other| {
-                let is_same = !other.is_disjoint(&issue);
+                let is_same = !other.ids.is_disjoint(&issue.ids);
                 if is_same {
-                    issue.extend(other.iter().cloned());
+                    issue.join(other);
                 }
                 !is_same
             });
             issues.push(issue);
         }
-        issues.sort();
+        issues.sort_by(|a, b| a.ids.cmp(&b.ids));
         let state = if !issues.is_empty() {
             State::Affected
         } else if known.iter().any(|(_, entry)| entry.is_unreadable) {
@@ -230,21 +459,35 @@ impl AdvisorySet {
         (state, issues)
     }
 
+    fn assess_item(&self, item: &InventoryItem) -> Assessed {
+        let version = item.version.as_deref().and_then(|v| Version::parse(v).ok());
+        let (state, details, gap) = match (&item.name, &version) {
+            (None, _) => (State::Unresolved, Vec::new(), Some(Gap::NameUnreadable)),
+            (_, None) => (State::Unresolved, Vec::new(), Some(Gap::VersionUnreadable)),
+            _ if item.unsupported => (State::Unresolved, Vec::new(), Some(Gap::OtherSource)),
+            (Some(name), Some(version)) => {
+                let (state, details) = self.judge(name, version);
+                let gap = (state == State::Unresolved).then_some(Gap::AdvisoryUnreadable);
+                (state, details, gap)
+            }
+        };
+        Assessed {
+            name: item.name.clone(),
+            version: item.version.clone(),
+            dependency_use: item.dependency_use,
+            relationship: item.relationship,
+            state,
+            gap,
+            issues: details.iter().map(|issue| issue.ids.clone()).collect(),
+            details,
+            brought_in_by: item.brought_in_by.clone(),
+        }
+    }
+
     pub fn assess(&self, inventory: &Inventory) -> Detection {
         let mut rows: BTreeMap<_, Assessed> = BTreeMap::new();
         for item in &inventory.components {
-            let version = item.version.as_deref().and_then(|v| Version::parse(v).ok());
-            let (state, issues) = match (&item.name, &version) {
-                (Some(name), Some(version)) if !item.unsupported => self.judge(name, version),
-                _ => (State::Unresolved, Vec::new()),
-            };
-            let row = Assessed {
-                name: item.name.clone(),
-                version: item.version.clone(),
-                dependency_use: item.dependency_use,
-                state,
-                issues,
-            };
+            let row = self.assess_item(item);
             let key = (item.name.clone(), item.version.clone());
             let known = rows.entry(key).or_insert_with(|| row.clone());
             if row.state < known.state {
@@ -258,6 +501,7 @@ impl AdvisorySet {
             advisories_sha256: self.digest.clone(),
             lockfile_sha256: inventory.summary.lockfile_sha256.clone(),
             advisories: self.total,
+            excluded: self.excluded,
             components: rows.len(),
             affected: count(State::Affected),
             not_affected: count(State::NotAffected),
@@ -290,7 +534,91 @@ mod tests {
 
     fn state(record: &Value, version: &str) -> State {
         let version = Version::parse(version).unwrap();
-        set(&json!([record])).unwrap().judge("left", &version).0
+        let set = set(&json!([record])).unwrap();
+        let (state, issues) = set.judge("left", &version);
+        let range = issues
+            .first()
+            .and_then(|issue| issue.affected_range.clone());
+        if let Some(range) = range {
+            let is_in = crate::yarn_lock::is_in_range(range.as_str(), &version.to_string());
+            assert_eq!(is_in, Some(true), "{range} {version}");
+        }
+        state
+    }
+
+    #[test]
+    fn a_described_range_holds_the_same_versions_as_its_events() {
+        let steps = ["0", "1.0.0-rc.1", "1.0.0", "1.5.0", "2.0.0"];
+        let versions = [
+            "0.0.0-a",
+            "0.9.0",
+            "1.0.0-rc.1",
+            "1.0.0",
+            "1.2.0",
+            "1.5.0",
+            "1.9.0",
+            "2.0.0",
+            "3.0.0",
+        ];
+        let kinds = ["introduced", "fixed", "last_affected", "limit"];
+        for first in steps {
+            for second in steps {
+                for third in steps {
+                    for (one, two) in kinds.iter().flat_map(|a| kinds.map(|b| (*a, b))) {
+                        let events =
+                            json!([{ "introduced": first }, { one: second }, { two: third }]);
+                        let Some(events) = read_range(&json!({"events": events})) else {
+                            continue;
+                        };
+                        let text = describe_range(&events).join(" || ");
+                        for version in versions {
+                            let parsed = Version::parse(version).unwrap();
+                            let is_described = !text.is_empty()
+                                && crate::yarn_lock::is_in_range(&text, version).unwrap();
+                            assert_eq!(
+                                is_described,
+                                is_inside(&events, &parsed),
+                                "{text} {version}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_issue_keeps_the_worst_severity_and_says_when_no_fix_is_known() {
+        let open = json!([{"introduced": "0"}]);
+        let mut scored = advisory("CVE-1", "left", &open);
+        scored["severity"] =
+            json!([{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]);
+        let mut named = advisory(
+            "GHSA-1",
+            "left",
+            &json!([{"introduced": "0"}, {"fixed": "1.5.0"}, {"introduced": "2.0.0"}, {"fixed": "2.5.0"}]),
+        );
+        named["aliases"] = json!(["CVE-1"]);
+        named["database_specific"] = json!({"severity": "MODERATE"});
+        let alone = advisory("CVE-2", "left", &open);
+        let set = set(&json!([scored, named, alone])).unwrap();
+        let (_, issues) = set.judge("left", &Version::parse("1.0.0").unwrap());
+        let shown: Vec<_> = issues
+            .iter()
+            .map(|i| (i.rule.as_str(), i.severity, i.fix, i.fixed_in.len()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("GHSA-1", Severity::Critical, FixState::Available, 1),
+                ("CVE-2", Severity::Unknown, FixState::Unavailable, 0)
+            ]
+        );
+        assert!(issues[0].fixed_in.contains("1.5.0"));
+        assert_eq!(
+            issues[0].severity_label.as_ref().unwrap().as_str(),
+            "CVSS 9.8"
+        );
     }
 
     #[test]

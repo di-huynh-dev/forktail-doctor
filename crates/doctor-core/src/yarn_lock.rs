@@ -159,6 +159,7 @@ impl YarnLock {
                     dependency_use: package.dependency_use,
                     relationship,
                     unsupported,
+                    brought_in_by: package.brought_in_by.as_deref().map(str::to_owned),
                 }
             })
             .collect();
