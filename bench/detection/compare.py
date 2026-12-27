@@ -42,11 +42,12 @@ def run(words, folder, env):
 def read_doctor(program, folder):
     words = ["assess", "--lockfile", "yarn.lock", "--advisories", "advisories.json", "--format", "json"]
     code, report = run([program, *words], folder, {})
-    rows = (report or {}).get("detection", {}).get("rows", [])
+    report = report if report and "detection" in report else {}
+    rows = report.get("detection", {}).get("rows", [])
     return {
         "code": code,
-        "is_finished": code in (0, 3, 4),
-        "says_incomplete": bool(report) and not report["is_complete"],
+        "is_finished": code in (0, 3, 4) and bool(report),
+        "says_incomplete": not report.get("is_complete", False),
         "rows": [
             {
                 "name": row["name"],
