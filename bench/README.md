@@ -38,16 +38,37 @@ assessed components.
 
 `detection/heldout.json` holds 291 synthetic projects with local OSV advisories: 126 with an affected package, 126 without one and 39 that cannot be decided in full. The labels were written from the rules, without access to Doctor's code, tests or output. [How they were made](detection/README.md) also lists what the set leaves out.
 
-`detection` in `scorecard.json` holds the counts behind the score. `accounted` is the number of labelled packages that get any state, and `false_clear` counts packages or projects that are reported as fine although they are affected or undecided. The targets are a recall of at least 90%, a precision of at least 95%, every package accounted for and no false clear.
+`detection` in `scorecard.json` holds the counts behind the score. The targets are a recall of at least 90%, a precision of at least 95%, every package accounted for and no false clear.
 
-| Measurement | Recall | Precision | Accounted | False clear |
-|---|---|---|---|---|
-| First, before any change (`detection/first-measurement.json`) | 142 of 142 | 142 of 143 | 423 of 429 | 0 |
-| Now | 142 of 142 | 142 of 142 | 429 of 429 | 0 |
+The score counts groups of advisories. Each reported group can match one labelled group of the same package, and only when they share an ID. An extra, missing, split or merged group lowers the score. This is scoring unit 2. Packages are counted separately:
 
-The first measurement missed the target for accounted packages and showed two faults, which were then fixed:
+- `accounted` is the number of labelled packages that get any state.
+- `exact_rows` is the number of packages with exactly the labelled state and groups.
+- `false_clear` counts packages or projects that are reported as fine although they are affected or undecided.
+
+| Measurement | Unit | Recall | Precision | Accounted | False clear |
+|---|---|---|---|---|---|
+| First, before any change (`detection/first-measurement.json`) | 1, affected packages | 142 of 142 | 142 of 143 | 423 of 429 | 0 |
+| Now | 2, advisory groups | 152 of 152 | 152 of 152 | 429 of 429 | 0 |
+
+The two rows use different units, so do not compare their counts. The first measurement keeps its original numbers. It missed the target for accounted packages and showed two faults, which were then fixed:
 
 - A range whose `last_affected` stood before an `introduced` at the same version stayed open for later versions.
 - One package without a version made `assess` refuse the whole lockfile. It is now unresolved.
 
 No label was changed. Because the fixes were made with knowledge of this set, the current result is a regression check, not a blind result. A new blind result needs a new set.
+
+The result covers Yarn Classic inventories matched offline against supplied npm OSV snapshots, and nothing else.
+
+### Release run
+
+`detection/release-run.json` records one run of a release build: the commit, dataset digest, matcher version, scoring unit, platform, three repetitions of every case, median and 95th percentile time, and peak memory. It also times a synthetic project with 2,000 packages and 10,000 advisories. Times include starting the program and hold only for the named platform.
+
+```sh
+cargo build --release --locked
+python3 -I bench/detection/measure.py target/release/forktail-doctor
+```
+
+### Delay after new advisory data
+
+A test in `doctor-core` simulates 120 new advisory files with a trigger every hour, 12 failed attempts to read a file and one missed trigger. The change reached the inbox within 65 minutes for 119 of 120 files. The median was 30 minutes and the longest delay was 94 minutes, after the missed trigger. The time is simulated. It shows how the schedule behaves, and does not measure a real scheduler or a real advisory source.

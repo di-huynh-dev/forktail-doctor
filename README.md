@@ -1,6 +1,6 @@
 # Forktail Doctor
 
-A local-first Rust SDK, CLI and web dashboard for reviewing security reports made by other tools. It can run the scanners you already have with one command, keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. It has no detection rules of its own.
+A local-first Rust SDK, CLI and web dashboard for reviewing security reports made by other tools. It can run the scanners you already have with one command, keeps a private history on your computer, compares reports, applies a release policy and records which fixes reached an environment. Apart from a [preview](#offline-dependency-assessment-preview) that compares Yarn Classic packages with advisories you supply, it finds no issues by itself.
 
 It works offline and needs no account. Two features use the network, `scan --online` and an advisory lookup. Both stay off until you allow them.
 
@@ -29,7 +29,7 @@ forktail-doctor --help
 
 | Area | Reads reports | Uses a data provider | Finds issues itself |
 |---|---|---|---|
-| Dependencies | Yes, and can run `yarn audit`, `bun audit` and `npm audit` | Only refreshes details of advisories it already knows | No |
+| Dependencies | Yes, and can run `yarn audit`, `bun audit` and `npm audit` | Only refreshes details of advisories it already knows | Preview, for Yarn Classic lockfiles and advisory files you supply |
 | Source security | Yes, SARIF, and can run Semgrep | No | No |
 | Secrets | Yes, SARIF, and can run Gitleaks | No | No |
 | Infrastructure | Yes, SARIF | No | No |
@@ -191,7 +191,7 @@ during import. Signed statements cannot be supplemented with these options.
 
 ## Offline dependency assessment (preview)
 
-`assess` compares the packages of a Yarn Classic lockfile with advisories in a local file. It needs no audit report, stores nothing and sends nothing.
+`assess` compares the packages of a Yarn Classic lockfile with advisories in a local file. It needs no audit report and sends nothing. Without `--save` it also stores nothing.
 
 ```sh
 forktail-doctor assess --lockfile yarn.lock --advisories advisories.json --format json
@@ -205,7 +205,71 @@ The file is a JSON array of [OSV](https://ossf.github.io/osv-schema/) records th
 | `not_affected` | No advisory in the file covers this version |
 | `unresolved` | The package comes from Git, a URL or a folder, its version cannot be read, or an advisory for it has no readable range |
 
-The exit code is 3 when a package is affected, 4 when something is unresolved or missing, and 0 otherwise. A 0 covers only the advisories in the file. Workspaces always leave a gap, because the lockfile does not say which packages belong to which workspace. The result does not reach the gate or the dashboard yet.
+The exit code is 3 when a package is affected, 4 when something is unresolved or missing, and 0 otherwise. A 0 covers only the advisories in the file. Workspaces always leave a gap, because the lockfile does not say which packages belong to which workspace. Without `--save` the result does not reach the gate or the dashboard.
+
+### Keeping an assessment
+
+Describe the advisory file in a second JSON file, so Doctor can check it and tell how old the data is:
+
+```json
+{
+  "schema_version": 1,
+  "source": "local",
+  "format": "osv-json",
+  "ecosystem": "npm",
+  "sha256": "<SHA-256 of advisories.json>",
+  "complete": true,
+  "published_at": "2026-01-02T08:00:00Z"
+}
+```
+
+```sh
+forktail-doctor assess --save --lockfile yarn.lock --scope web --revision "$(git rev-parse HEAD)" \
+  --advisories advisories.json --info info.json
+forktail-doctor assessment --scope web
+```
+
+`--save` keeps the inventory, the state of every package, the data it used and the version of the matcher, and prints the assessment ID. Saving the same inputs again keeps the first record. `assessment` shows a saved record, and `--format json` has every package.
+
+- The digest must match the file. A file that is damaged or does not match is refused, the last usable file stays in use, and the failed attempt is listed by `advisories list`.
+- `published_at` can be left out. The age of the data is then unknown. Doctor never uses the time it received a file as the publication time.
+- Publication, acquisition and assessment times are kept apart. Reading the same content again does not make it newer.
+- `source`, `published_at` and `complete` are your statement. Doctor checks only the digest and the format.
+
+| Exit code of `assess --save` | Meaning |
+|---|---|
+| 3 | At least one package is affected |
+| 4 | Packages are unresolved, or the data is stale, incomplete or of unknown age |
+| 0 | None of these |
+
+Data is stale after 24 hours. Change the limit with `--max-age-hours`.
+
+The dashboard shows a saved assessment as fresh, stale, incomplete, of unknown age or unavailable. A part without a check is never shown as zero, and a zero links to the assessment behind it.
+
+### Using it in the gate
+
+A saved assessment does not count in the gate until you allow it for that part of the project:
+
+```sh
+forktail-doctor scope set --project . --unit dependencies=web --allow-assessment dependencies=web
+```
+
+The gate then needs the assessment of the same revision, with complete and current data and no unresolved package. Anything else is a gap and leads to exit 4 unless a blocker requires exit 3. Assessments are not signed, so they never satisfy `--enforce`.
+
+### Comparing again when the data changes
+
+```sh
+forktail-doctor monitor add-assessment --source local
+forktail-doctor monitor schedule --source "$SOURCE_ID" --every 1h
+forktail-doctor advisories add --file advisories.json --info info.json
+forktail-doctor monitor run
+```
+
+`monitor add-assessment` prints the source ID. A newer file makes Doctor compare the saved inventories again. It does not read the project files, so a changed lockfile needs a new `assess --save`. Each change says whether it comes from the inventory, the advisory data or the matcher. `monitor inbox` lists advisories that were added, corrected, withdrawn or left out of the new file.
+
+An issue that disappears because the advisory data changed is reported as no longer matched. It never counts as a verified fix, and neither does an issue that disappears while the lockfile stays the same.
+
+`status` and the dashboard show the last assessment, the last accepted file, the next due time and whether it is overdue. Doctor runs only when something starts `monitor run`, so the delay depends on how often you schedule it and how soon you supply new files. Doctor does not download advisory files.
 
 ## Supported reports
 
