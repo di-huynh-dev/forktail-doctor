@@ -7,9 +7,12 @@ use serde_json::{Value, json};
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn cases() -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/producers/cases.json");
-    let known: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    known["cases"].as_array().unwrap().clone()
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/producers");
+    let read = |name: &str| {
+        let known: Value = serde_json::from_slice(&fs::read(folder.join(name)).unwrap()).unwrap();
+        known["cases"].as_array().unwrap().clone()
+    };
+    [read("cases.json"), read("captured.json")].concat()
 }
 
 fn named(name: &str) -> Value {

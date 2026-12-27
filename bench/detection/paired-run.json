@@ -1,0 +1,376 @@
+{
+  "schema_version": 1,
+  "is_blind": false,
+  "commit": "57717d39f16203121252437ddb61f1db678b20b6",
+  "dataset": "bench/detection/heldout.json",
+  "dataset_sha256": "651401114d25e484c6c2159dbb336a779ded5b8f9c9df885c7903c16a59f1964",
+  "advisories_sha256": "d24c0a75921375fd97e98f16b9242fa3d3c687b62f57a5a28ead5c494d69db2f",
+  "scoring_unit": 2,
+  "normalization": "Groups are sorted lists of IDs and aliases. Packages are paired by name, raw version and, where stated, source. Rows with equal text are counted one by one",
+  "platform": "Darwin 24.6.0 arm64",
+  "network": "blocked",
+  "repeats": 3,
+  "tools": {
+    "doctor": {
+      "version": "Forktail Doctor 0.2.0",
+      "executable_sha256": "aba84c252401f91d7b21756f10fb6d8642d8758bccbc34b46e29597ce1804f60",
+      "identical_results": 291,
+      "cases": 291,
+      "finished": 291,
+      "incomplete_cases": 39,
+      "incomplete_with_exit_0": 0,
+      "exit_codes_right": 291,
+      "identities": 429,
+      "identities_extra": 0,
+      "identities_exact": 429,
+      "unresolved_required": 42,
+      "unresolved_stated": 42,
+      "open_required": 42,
+      "open_stated": 42,
+      "states_right": 429,
+      "supported": {
+        "components": 387,
+        "accounted": 387,
+        "matched": 152,
+        "extra": 0,
+        "missing": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "full": {
+        "components": 429,
+        "accounted": 429,
+        "matched": 152,
+        "extra": 0,
+        "missing": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "differences": []
+    },
+    "osv_scanner": {
+      "version": "osv-scanner version: 2.8.1",
+      "executable_sha256": "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5",
+      "identical_results": 291,
+      "cases": 291,
+      "finished": 285,
+      "incomplete_cases": 39,
+      "incomplete_with_exit_0": 11,
+      "exit_codes_right": 275,
+      "identities": 429,
+      "identities_extra": 8,
+      "identities_exact": 421,
+      "unresolved_required": 42,
+      "unresolved_stated": 0,
+      "open_required": 42,
+      "open_stated": 0,
+      "states_right": 142,
+      "supported": {
+        "components": 387,
+        "accounted": 387,
+        "matched": 152,
+        "extra": 6,
+        "missing": 0,
+        "precision": 0.962,
+        "recall": 1.0
+      },
+      "full": {
+        "components": 429,
+        "accounted": 421,
+        "matched": 152,
+        "extra": 22,
+        "missing": 0,
+        "precision": 0.8736,
+        "recall": 1.0
+      },
+      "differences": [
+        {
+          "case": "last-affected-11",
+          "problems": [
+            "ended with 1, which does not fit a benign case",
+            "brizzet-l 3.0.1: affected, expected not_affected",
+            "brizzet-l 3.0.1: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "limit-06",
+          "problems": [
+            "ended with 1, which does not fit a benign case",
+            "hexaril-m 2.0.0: affected, expected not_affected",
+            "hexaril-m 2.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "limit-09",
+          "problems": [
+            "ended with 1, which does not fit a benign case",
+            "crellup-m 2.5.0: affected, expected not_affected",
+            "crellup-m 2.5.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "limit-10",
+          "problems": [
+            "ended with 1, which does not fit a benign case",
+            "lopvane-m 4.10.0: affected, expected not_affected",
+            "lopvane-m 4.10.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unsupported-source-01",
+          "problems": [
+            "ended with 127",
+            "olquist-s 1.2.0: not listed",
+            "https://git.example.invalid/zorvane/olquist-s 1.2.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-02",
+          "problems": [
+            "ended with 127",
+            "fendrax-s 2.0.0: not listed",
+            "https://git.example.invalid/zorvane/fendrax-s 2.0.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-03",
+          "problems": [
+            "ended with 127",
+            "pliskar-s 3.0.0: not listed",
+            "https://github.com/zorvane-example/pliskar-s 3.0.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-04",
+          "problems": [
+            "drusket-s 1.0.0: affected, expected unresolved",
+            "drusket-s 1.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unsupported-source-05",
+          "problems": [
+            "kelvorn-s 0.0.0: affected, expected unresolved",
+            "kelvorn-s 0.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unsupported-source-06",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unsupported-source-07",
+          "problems": [
+            "wuntle-s 1.1.0: affected, expected unresolved",
+            "wuntle-s 1.1.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unsupported-source-09",
+          "problems": [
+            "ended with 127",
+            "hexaril-s 0.4.0: not listed",
+            "https://github.com/zorvane-example/hexaril-s 0.4.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-10",
+          "problems": [
+            "ended with 127",
+            "jindlow-s 1.0.0: not listed",
+            "https://git.example.invalid/zorvane/jindlow-s 1.0.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-11",
+          "problems": [
+            "ended with 127",
+            "crellup-s 1.0.0: not listed",
+            "https://git.example.invalid/quibnar/crellup-s 1.0.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-12",
+          "problems": [
+            "lopvane-s 0.1.0: not listed",
+            "https://git.example.invalid/zorvane/lopvane-s 0.1.0: not expected"
+          ]
+        },
+        {
+          "case": "unsupported-source-13",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-01",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-02",
+          "problems": [
+            "quenlo-n None: affected, expected unresolved",
+            "quenlo-n None: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unusable-version-03",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-04",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-05",
+          "problems": [
+            "fendrax-n None: affected, expected unresolved",
+            "fendrax-n None: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unusable-version-06",
+          "problems": [
+            "yombrel-n None: affected, expected unresolved",
+            "yombrel-n None: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unusable-version-07",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-08",
+          "problems": [
+            "@quibnar/n None: affected, expected unresolved",
+            "@quibnar/n None: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unusable-version-09",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unusable-version-10",
+          "problems": [
+            "wuntle-n None: affected, expected unresolved",
+            "wuntle-n None: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-02",
+          "problems": [
+            "hexaril-u 1.2.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-08",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-09",
+          "problems": [
+            "hexaril-u 1.2.0: affected, expected unresolved",
+            "hexaril-u 1.2.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-10",
+          "problems": [
+            "ozmerit-u 1.2.0: affected, expected unresolved",
+            "ozmerit-u 1.2.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-11",
+          "problems": [
+            "crellup-u 1.2.0: affected, expected unresolved",
+            "crellup-u 1.2.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-13",
+          "problems": [
+            "@zorvane/u 3.0.0: affected, expected unresolved",
+            "@zorvane/u 3.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-14",
+          "problems": [
+            "morvex-u 1.5.0: affected, expected unresolved",
+            "morvex-u 1.5.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-16",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-17",
+          "problems": [
+            "vantorp-u 1.0.0: affected, expected unresolved",
+            "vantorp-u 1.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-18",
+          "problems": [
+            "olquist-u 1.0.0: affected, expected unresolved",
+            "olquist-u 1.0.0: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "unreadable-advisory-19",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "mixed-07",
+          "problems": [
+            "ended with 1, which does not fit a benign case",
+            "snarpli-k 2.0.1: affected, expected not_affected",
+            "snarpli-k 2.0.1: 1 groups too many, 0 missing"
+          ]
+        },
+        {
+          "case": "mixed-13",
+          "problems": [
+            "exit 0 with a required gap"
+          ]
+        },
+        {
+          "case": "mixed-14",
+          "problems": [
+            "fendrax-k 3.0.0: not listed",
+            "https://git.example.invalid/zorvane/fendrax-k 3.0.0: not expected"
+          ]
+        },
+        {
+          "case": "mixed-15",
+          "problems": [
+            "@quibnar/k 1.0.0: affected, expected unresolved",
+            "@quibnar/k 1.0.0: 1 groups too many, 0 missing"
+          ]
+        }
+      ]
+    }
+  }
+}

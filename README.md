@@ -301,7 +301,7 @@ Many tools do not say when they ran or whether they finished. Add `--observed-at
 
 ### Comparing with OSV-Scanner
 
-Doctor can keep a report of OSV-Scanner next to its own assessment and explain where they differ. Doctor does not run or include OSV-Scanner. The adapter follows the report shape of version 2.8.1 and is a preview: it is tested with reports written by hand, not with captured output.
+Doctor can keep a report of OSV-Scanner next to its own assessment and explain where they differ. Doctor does not run or include OSV-Scanner. The adapter is a preview. It is tested with version 2.8.1 on macOS, with synthetic projects only.
 
 The JSON report has no exit code, version or diagnostics. Write them to a file, here `run-info.json`:
 
@@ -327,6 +327,7 @@ forktail-doctor import --format osv-scanner --input osv.json --run-info run-info
 forktail-doctor crosscheck --scope web
 ```
 
+- Read the standard error of OSV-Scanner before you write the description. Version 2.8.1 ends with 1 when it has findings, even if it could not load the data for another ecosystem, and it says so only there.
 - Exit code 0 of OSV-Scanner does not make a report complete. A missing cache, an unreadable file, an unknown version or a package from another source stays a gap. Without an exit code in `--run-info` the report stays partial, whatever else you confirm. When nothing is missing, confirm it with `--confirm-complete`.
 - Findings are counted as shared or different only when revision, scope and advisory data are known to be the same. A lockfile that differs also stops the count.
 - Each difference has a reason: a package that one tool did not list, another source or version, another reading of an advisory, another grouping, or missing data. Doctor does not say which tool is right.

@@ -79,13 +79,30 @@ Later results on this set are regression checks. A test expects every labelled a
 
 ### Comparing with OSV-Scanner
 
-`detection/compare.py` runs a labelled set three times with Doctor and, when you name the program, with OSV-Scanner. Both tools read the same files, and on macOS the network is blocked. The output keeps the versions, the digests of programs and data, the platform, unfinished runs, and incomplete projects that ended with exit code 0. The repository has no measured result of OSV-Scanner.
-
+`detection/compare.py` runs a labelled set three times with Doctor and, when you name the program, with OSV-Scanner. Both tools read the same files, and on macOS the network is blocked. The output keeps the versions, the digests of programs and data, the platform, unfinished runs, and incomplete projects that ended with exit code 0. 
 ```sh
 python3 -I bench/detection/compare.py --set bench/detection/set-2/heldout-2.json --osv-scanner /path/to/osv-scanner
 ```
 
-`producers/cases.json` holds 13 synthetic pairs of a project and an OSV-Scanner report, with the differences that `crosscheck` should explain. The reports were written by hand in the shape of version 2.8.1. They test the adapter and say nothing about how well either tool finds issues.
+`detection/paired-run.json` and `detection/set-2/paired-run.json` keep one run of each set with OSV-Scanner 2.8.1 on macOS arm64. Both tools got the same npm advisories, and OSV-Scanner got no other data:
+
+| | Doctor, set 1 | OSV-Scanner, set 1 | Doctor, set 2 | OSV-Scanner, set 2 |
+|---|---|---|---|---|
+| Runs that finished | 291 of 291 | 285 of 291 | 185 of 186 | 176 of 186 |
+| Groups found | 152 of 152 | 152 of 152 | 107 of 107 | 105 of 107 |
+| Groups too many, registry packages that can be decided | 0 | 6 | 0 | 6 |
+| Groups too many, all packages | 0 | 22 | 0 | 21 |
+| Incomplete projects that ended with exit code 0 | 0 of 39 | 11 of 39 | 0 of 44 | 13 of 44 |
+
+Read this with care:
+
+- The labels follow the rules of these sets, which are also the rules Doctor follows. Many differences are another reading of a rule, not a fault. OSV-Scanner reports a package when it cannot read the version or the advisory, and Doctor leaves it unresolved.
+- Doctor was corrected with knowledge of set 1. Its result on set 2 repeats the first run.
+- The two groups that OSV-Scanner did not report depend on build metadata in a version list and on a withdrawal date in the future.
+- The unfinished runs of OSV-Scanner ended with 127, because it had no data for Git packages. With that data they may finish.
+- The sets are full of rare cases. The numbers do not show how the tools do on real projects.
+
+`producers/captured.json` holds eight reports captured from OSV-Scanner 2.8.1. `producers/cases.json` holds 13 synthetic pairs of a project and an OSV-Scanner report, with the differences that `crosscheck` should explain. Those 13 reports were written by hand to cover what the adapter must handle, and the real tool gives another answer for some of them. Neither file says how well a tool finds issues.
 
 ### Release run
 
