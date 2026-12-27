@@ -74,6 +74,7 @@ fn details(
             .take(MAX_ROWS)
             .collect(),
         changed_inputs: saved.changed_inputs,
+        transitions_total: saved.transitions.len(),
         transitions: saved.transitions.into_iter().take(MAX_ROWS).collect(),
         last_failed_refresh: feed.last_failure,
     }))

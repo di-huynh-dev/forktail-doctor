@@ -4,6 +4,7 @@ import {
   causeText,
   hours,
   label,
+  link,
   outcomeText,
   savedTone,
   span,
@@ -12,14 +13,36 @@ import {
   transitionText,
 } from "./model";
 
-function Details({ check }: { check: SavedCheck }) {
+function Shown({ count, total }: { count: number; total: number }) {
+  if (count >= total) return null;
+  return (
+    <p className="warn">
+      Showing {count} of {total}. The assessment command lists all of them.
+    </p>
+  );
+}
+
+function Details({ check, project }: { check: SavedCheck; project: string }) {
   const found = check.details;
   if (!found) return <p>No saved assessment yet. This is not a zero result.</p>;
   const { age, delays, counts, excluded } = found;
   const leftOut = excluded.withdrawn + excluded.other_ecosystem;
   return (
     <>
-      <p>{outcomeText(counts)}</p>
+      <p>
+        {outcomeText(counts)}
+        {counts.affected > 0 && (
+          <>
+            {" "}
+            <a
+              className="action"
+              href={link("issues", project, { category: "dependencies", active: "1" })}
+            >
+              See the affected packages
+            </a>
+          </>
+        )}
+      </p>
       <p>
         Advisory data · {found.source} · {found.snapshot_id}
         {!found.is_current_snapshot && " · A newer file is available"}
@@ -52,6 +75,7 @@ function Details({ check }: { check: SavedCheck }) {
           ))}
         </ul>
       )}
+      <Shown count={found.unresolved.length} total={counts.unresolved} />
       {found.transitions.length > 0 && (
         <ul>
           {found.transitions.map((change) => (
@@ -62,6 +86,7 @@ function Details({ check }: { check: SavedCheck }) {
           ))}
         </ul>
       )}
+      <Shown count={found.transitions.length} total={found.transitions_total} />
       {found.last_failed_refresh && (
         <p className="warn">
           Last failed data refresh {time(found.last_failed_refresh.attempted_at)} ·{" "}
@@ -72,7 +97,15 @@ function Details({ check }: { check: SavedCheck }) {
   );
 }
 
-export function SavedAssessments({ checks, run }: { checks: SavedCheck[]; run: string | null }) {
+export function SavedAssessments({
+  checks,
+  run,
+  project,
+}: {
+  checks: SavedCheck[];
+  run: string | null;
+  project: string;
+}) {
   if (!checks.length) return null;
   return (
     <Panel title="Saved assessments" action={<span className="muted">Preview · Yarn Classic</span>}>
@@ -104,7 +137,7 @@ export function SavedAssessments({ checks, run }: { checks: SavedCheck[]; run: s
                 ].join(" · ")}
               </small>
             )}
-            <Details check={check} />
+            <Details check={check} project={project} />
             {[...new Set(check.next_actions)].map((action) => (
               <p key={action} className="warn">
                 {action}

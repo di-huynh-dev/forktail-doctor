@@ -231,5 +231,6 @@ pub struct SavedDetails {
     pub unresolved: Vec<Outcome>,
     pub changed_inputs: Vec<ChangedInput>,
     pub transitions: Vec<Transition>,
+    pub transitions_total: usize,
     pub last_failed_refresh: Option<Attempt>,
 }

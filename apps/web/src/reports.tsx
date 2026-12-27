@@ -324,7 +324,7 @@ export function Coverage({ report, query }: Props & { query?: string }) {
       </Panel>
       {(!area || area === "dependencies") && (
         <>
-          <SavedAssessments checks={report.saved} run={run} />
+          <SavedAssessments checks={report.saved} run={run} project={report.project.id} />
           <MonitoringPanel items={report.monitoring} />
         </>
       )}
