@@ -16,6 +16,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 REPEATS = 3
 WORKERS = 4
+EXITS = {
+    "doctor": {"benign": {0}, "positive": {3}, "incomplete": {3, 4}},
+    "osv_scanner": {"benign": {0}, "positive": {1}, "incomplete": {1, 127, 128, 129, 130}},
+}
 SCORING_UNIT = 2
 DENY = "(version 1)(allow default)(deny network*)"
 
@@ -90,7 +94,8 @@ def read_osv(program, folder):
                     "groups": groups,
                 }
             )
-    return {"code": code, "is_finished": code in (0, 1), "says_incomplete": code not in (0, 1), "rows": rows}
+    is_finished = code in (0, 1) and isinstance(report, dict) and "results" in report
+    return {"code": code, "is_finished": is_finished, "says_incomplete": not is_finished, "rows": rows}
 
 
 def labels(case):
@@ -144,11 +149,15 @@ def match_groups(expected, found):
     return matched, len(found) - matched, len(expected) - matched
 
 
+def is_supported(row):
+    return row["source"] in (None, "registry") and bool(row["raw"]) and row["state"] != "unresolved"
+
+
 def ratio(part, whole):
     return round(part / whole, 4) if whole else None
 
 
-def score(cases, results):
+def score(cases, results, exits):
     total = {name: collections.Counter() for name in ("supported", "full")}
     count = collections.Counter()
     wrong = []
@@ -165,16 +174,23 @@ def score(cases, results):
             problems.append("exit 0 with a required gap")
         if not result["is_finished"]:
             problems.append(f"ended with {result['code']}")
+        is_right_exit = result["code"] in exits[case["kind"]]
+        count["exit_codes_right"] += is_right_exit
+        if not is_right_exit and result["is_finished"] and not is_silent:
+            problems.append(f"ended with {result['code']}, which does not fit a {case['kind']} case")
+        inside, outside = set(), set()
+        for want in expected:
+            (inside if is_supported(want) else outside).add(want["name"])
         count["identities"] += len(expected)
         count["identities_extra"] += len(left)
         for want, row in pairs:
             matched, extra, missing = match_groups(want["groups"], row["groups"] if row else [])
             scopes = ["full"]
-            if want["source"] in (None, "registry") and want["raw"] and want["state"] != "unresolved":
+            if is_supported(want):
                 scopes.append("supported")
             for scope in scopes:
                 total[scope].update(
-                    components=1, accounted=row is not None, matched=matched, extra=extra, missing=missing
+                    components=1, accounted=int(row is not None), matched=matched, extra=extra, missing=missing
                 )
             count["identities_exact"] += row is not None
             count["unresolved_required"] += want["state"] == "unresolved"
@@ -194,6 +210,8 @@ def score(cases, results):
         for row in left:
             extra = len(row["groups"])
             total["full"].update(extra=extra)
+            if row["source"] in (None, "registry") and row["name"] not in outside - inside:
+                total["supported"].update(extra=extra)
             problems.append(f"{row['name']} {row['raw']}: not expected")
         if problems:
             wrong.append({"case": case["id"], "problems": problems})
@@ -209,7 +227,7 @@ def score(cases, results):
     return report
 
 
-def measure(cases, program, read):
+def measure(cases, program, read, exits):
     with tempfile.TemporaryDirectory() as name:
 
         def measure_case(index):
@@ -231,7 +249,7 @@ def measure(cases, program, read):
         "version": version[0] if version else None,
         "executable_sha256": sha256(program),
         "identical_results": stable,
-        **score(cases, results),
+        **score(cases, results, exits),
     }
 
 
@@ -268,7 +286,7 @@ def main():
         "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
         "network": "blocked" if len(isolated([])) else "not blocked",
         "repeats": REPEATS,
-        "tools": {name: measure(cases, *tool) for name, tool in tools.items()},
+        "tools": {name: measure(cases, *tool, EXITS[name]) for name, tool in tools.items()},
     }
     text = json.dumps(report, indent=2) + "\n"
     if args.out:

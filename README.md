@@ -261,7 +261,7 @@ A saved assessment does not count in the gate until you allow it for that part o
 forktail-doctor scope set --project . --unit dependencies=web --allow-assessment dependencies=web
 ```
 
-The gate then needs the assessment of the same revision, with complete and current data and no unresolved package. Anything else is a gap and leads to exit 4 unless a blocker requires exit 3. Assessments are not signed, so they never satisfy `--enforce`.
+The gate then needs the assessment of the same revision, with complete and current data and no unresolved package. Anything else is a gap and leads to exit 4 unless a blocker requires exit 3. An assessment made by an earlier version of the matcher is a gap too, so save it again after an update. Assessments are not signed, so they never satisfy `--enforce`.
 
 ### Comparing again when the data changes
 
@@ -316,7 +316,7 @@ The JSON report has no exit code, version or diagnostics. Write them to a file, 
 }
 ```
 
-`lists_all_packages` says that the run used `--all-packages`. `ecosystems` lists the advisory data the tool had. A diagnostic `code` is `missing_cache`, `unreadable_advisory`, `unreadable_file` or `other`. Doctor refuses other text here, so messages with paths or names are never stored.
+`lists_all_packages` says that the run used `--all-packages`. `ecosystems` lists the advisory data the tool had. A diagnostic `code` is `missing_cache`, `unreadable_advisory`, `unreadable_file` or `other`. Doctor refuses other text here, so messages with paths or names are never stored. An address or path in the place of a package name or version is not stored either. Doctor keeps the kind of source and the last part of the name.
 
 To compare the findings, both tools need the same advisory data. State it with `--data-info`, with the same `source` as the assessment and `sha256:` plus the digest of the advisory file as `revision`.
 
@@ -327,10 +327,10 @@ forktail-doctor import --format osv-scanner --input osv.json --run-info run-info
 forktail-doctor crosscheck --scope web
 ```
 
-- Exit code 0 of OSV-Scanner does not make a report complete. A missing cache, an unreadable file, an unknown version or a package from another source stays a gap. Without `--run-info` the run is not known to be complete. When nothing is missing, confirm it with `--confirm-complete`.
+- Exit code 0 of OSV-Scanner does not make a report complete. A missing cache, an unreadable file, an unknown version or a package from another source stays a gap. Without an exit code in `--run-info` the report stays partial, whatever else you confirm. When nothing is missing, confirm it with `--confirm-complete`.
 - Findings are counted as shared or different only when revision, scope and advisory data are known to be the same. A lockfile that differs also stops the count.
 - Each difference has a reason: a package that one tool did not list, another source or version, another reading of an advisory, another grouping, or missing data. Doctor does not say which tool is right.
-- The dashboard shows an issue that both tools report once, names both tools, and keeps both records.
+- The dashboard shows and counts an issue that both tools report once, names both tools, and keeps both records. **Projects** still adds up the reports, as its footer says.
 
 `crosscheck` ends with 0 when the inputs are the same and both reports are complete, and with 4 otherwise. It does not change the gate.
 
